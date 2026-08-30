@@ -7,7 +7,15 @@
   "scripts": {
     "dev": "vp dev",
     "build": "tsc && vp build",
-    "check": "vp check",
+    "typecheck": "tsc --noEmit",
+    "check:type-holes": "tsx scripts/check-type-holes.ts",
+    "test:unit": "vp test",
+    "fixture:update": "tsx scripts/update-real-fixture.ts",
+    "verify:real": "playwright test tests/real-data.spec.ts --workers=1",
+    "perf:real": "tsx perf/run.ts",
+    "perf:compare": "tsx perf/compare.ts",
+    "perf:update-baseline": "tsx perf/update-baseline.ts",
+    "check": "yarn typecheck && yarn check:type-holes && vp lint && yarn test:unit && yarn verify:real && vp build",
     "lint": "vp lint",
     "preview": "vp preview",
     "format": "vp fmt"
@@ -28,6 +36,7 @@
     "react-plotly.js": "^2.6.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.62.1",
     "@tauri-apps/cli": "^2.10.1",
     "@types/node": "^25.5.0",
     "@types/plotly.js": "^2.35.14",
@@ -35,6 +44,7 @@
     "@types/react-dom": "^18.3.7",
     "@types/react-plotly.js": "^2.6.4",
     "@vitejs/plugin-react": "^6.0.1",
+    "tsx": "4.23.13",
     "typescript": "^5.9.3",
     "vite": "npm:@voidzero-dev/vite-plus-core@0.1.11",
     "vite-plus": "0.1.11",

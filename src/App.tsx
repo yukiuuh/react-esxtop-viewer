@@ -5,16 +5,18 @@ import "@cds/core/internal-components/split-handle/register.js";
 import "@cds/core/styles/theme.dark.css"; // pre-minified version breaks
 import { CdsButton } from "@cds/react/button";
 import { CdsDivider } from "@cds/react/divider";
-import React, { useMemo, useReducer, useRef } from "react";
+import React, { useEffect, useMemo, useReducer, useRef } from "react";
 import "./App.css";
 import FileLoader from "./FileLoader";
 import Header from "./Header";
 import { useFileLoadSession } from "./hooks/useFileLoadSession";
 import { useMetricViewPerf } from "./hooks/useMetricViewPerf";
 import LoadingOverlay from "./LoadingOverlay";
-import MultiFileMetricBrowser from "./MultiFileMetricBrowser";
+import MultiFileMetricBrowser, { MultiFileMetricBrowserHandle } from "./MultiFileMetricBrowser";
 import { Dataset } from "./models/dataset";
 import PerformanceChart, { PerformanceChartHandle } from "./PerformanceChart";
+import { activePerfSessionId, perfCollector, recordPerfDuration } from "./perf/collector";
+import { findPerfMetricNode, verifyParsedDataset } from "./perf/driver";
 import { buildSeriesListSignature } from "./chartSeries";
 import { getDatasetMetricColumns, getDatasetMetricFields } from "./services/fileLoadService";
 import SplitPane from "./SplitPane";
@@ -118,6 +120,7 @@ const App: React.FC = () => {
   const [state, dispatch] = useReducer(appReducer, initialState);
 
   const performanceChartRef = useRef<PerformanceChartHandle>(null);
+  const metricBrowserRef = useRef<MultiFileMetricBrowserHandle>(null);
   const metricViewPerf = useMetricViewPerf();
   const handleFileChange = useFileLoadSession(dispatch, metricViewPerf.reset);
 
@@ -131,14 +134,94 @@ const App: React.FC = () => {
   );
 
   const filteredDatasets = useMemo(() => {
+    const startedAtMs = performance.now();
     if (!state.filterKeyword) {
+      recordPerfDuration("tree.filter", startedAtMs);
       return state.datasets;
     }
-    return state.datasets.map((dataset) => ({
+    const filtered = state.datasets.map((dataset) => ({
       ...dataset,
       metricFieldTree: filterTree(dataset.metricFieldTree, state.filterKeyword),
     }));
+    recordPerfDuration("tree.filter", startedAtMs);
+    return filtered;
   }, [state.datasets, state.filterKeyword]);
+
+  useEffect(() => {
+    const metricStoreEstimatedBytes = state.datasets.reduce(
+      (total, dataset) => total + dataset.metricStore.estimatedBytes,
+      0,
+    );
+    perfCollector.setDatasetCount(state.datasets.length);
+    perfCollector.checkpoint({
+      checkpoint: state.datasets.length === 0 ? "dataset.cleared" : "dataset.committed",
+      sessionId: activePerfSessionId(),
+      metricStoreEstimatedBytes,
+    });
+  }, [state.datasets]);
+
+  useEffect(() => {
+    if (import.meta.env.VITE_ESXTOP_PERF !== "1") return;
+
+    window.__ESXTOP_PERF_DRIVER__ = {
+      buildIdentity() {
+        return import.meta.env.VITE_ESXTOP_PERF_BUILD_ID ?? "";
+      },
+      selectMetric(kind) {
+        const dataset = state.datasets[0];
+        if (!dataset) return false;
+        const node = findPerfMetricNode(dataset.metricFieldTree, kind);
+        if (!node) return false;
+
+        const nextToken = state.renderMeasurementToken + 1;
+        perfCollector.beginScope({
+          scope: "chart",
+          sessionId: activePerfSessionId(),
+          datasetId: dataset.fileName,
+        });
+        metricViewPerf.beginMeasurement({
+          token: nextToken,
+          startedAtMs: performance.now(),
+          fileName: dataset.fileName,
+          nodePath: node.path,
+          fieldIndex: node.field_index,
+        });
+        dispatch({
+          type: "select-node",
+          node,
+          selectedDatasetIndex: 0,
+          renderMeasurementToken: nextToken,
+        });
+        return true;
+      },
+      expandMetricTree() {
+        return metricBrowserRef.current?.expandAll() ?? false;
+      },
+      metricRowCount() {
+        return metricBrowserRef.current?.rowCount() ?? 0;
+      },
+      async verifyDataset(fieldIndexes) {
+        const dataset = state.datasets[0];
+        return dataset ? verifyParsedDataset(dataset, fieldIndexes) : null;
+      },
+      async exportChart() {
+        const chart = performanceChartRef.current;
+        if (!chart) throw new Error("No chart is available to export");
+        await chart.exportToImage();
+      },
+      datasets() {
+        return state.datasets.map((dataset) => ({
+          fileName: dataset.fileName,
+          rowCount: dataset.metricStore.rowCount,
+          fieldCount: dataset.metricField.length,
+        }));
+      },
+    };
+
+    return () => {
+      delete window.__ESXTOP_PERF_DRIVER__;
+    };
+  }, [metricViewPerf, state.datasets, state.renderMeasurementToken]);
   const browserResetKey = useMemo(
     () => state.datasets.map((dataset) => dataset.fileName).join("|"),
     [state.datasets],
@@ -152,7 +235,7 @@ const App: React.FC = () => {
     : "none";
 
   const handleExportToImage = () => {
-    performanceChartRef.current?.exportToImage();
+    void performanceChartRef.current?.exportToImage();
   };
 
   const handleMetricViewRendered = (stats: {
@@ -181,12 +264,18 @@ const App: React.FC = () => {
               }
             >
               <MultiFileMetricBrowser
+                ref={metricBrowserRef}
                 loading={state.loading}
                 datasets={filteredDatasets}
                 resetKey={browserResetKey}
                 onSelectedChange={(node, dataIndex) => {
                   const nextToken = state.renderMeasurementToken + 1;
                   const dataset = state.datasets[dataIndex];
+                  perfCollector.beginScope({
+                    scope: "chart",
+                    sessionId: activePerfSessionId(),
+                    datasetId: dataset?.fileName ?? `dataset-${dataIndex}`,
+                  });
                   metricViewPerf.beginMeasurement({
                     token: nextToken,
                     startedAtMs: performance.now(),
@@ -227,6 +316,7 @@ const App: React.FC = () => {
                 onChangeFiles={handleFileChange}
               />
               <CdsButton
+                data-testid="export-chart"
                 cds-layout="align:right"
                 action="outline"
                 size="sm"

@@ -39,6 +39,7 @@ const Header: React.FC<Props> = (props) => {
         <label htmlFor="search-input-header">
           <input
             id="search-input-header"
+            data-testid="metric-filter"
             type="text"
             value={inputValue}
             onChange={_onFilterKeywordChange}

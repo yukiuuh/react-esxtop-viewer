@@ -29,7 +29,14 @@ const FileLoader: React.FC<Props> = (props) => {
     <div cds-layout="horizontal gap:md align:stretch">
       <CdsFile layout="compact" status={props.status}>
         <label>Input File(s): </label>
-        <input type="file" accept=".csv" multiple onChange={handleChange} ref={inputRef} />
+        <input
+          data-testid="file-input"
+          type="file"
+          accept=".csv"
+          multiple
+          onChange={handleChange}
+          ref={inputRef}
+        />
         <CdsControlMessage status={props.status}>
           {props.status == "error"
             ? "Error"

@@ -1,5 +1,6 @@
 import React from "react";
 import ReactDOM from "react-dom/client";
+import "./perf/collector";
 import "modern-normalize/modern-normalize.css";
 import "@cds/city/css/bundles/default.min.css";
 import "@clr/ui/clr-ui.min.css";

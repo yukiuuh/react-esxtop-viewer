@@ -18,3 +18,14 @@ export const parseCsvHeaderLine = (headerLine: string): string[] => {
     .map(decodeCsvHeaderField)
     .filter((field) => field.length > 0);
 };
+
+export const parseCsvDataLine = (line: string): string[] => {
+  const values = line.replace(/\r$/, "").split(",");
+  return values.map((value) => {
+    try {
+      return value.slice(1, -1);
+    } catch {
+      return "";
+    }
+  });
+};

@@ -1,4 +1,4 @@
-import { TreeNode } from "../TreeNode";
+import type { TreeNode } from "../TreeNode";
 
 // test(aaa) -> test aaa
 const splitAtFirstParensis = (str: string): string[] => {

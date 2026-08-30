@@ -1,5 +1,6 @@
-import { parseCsvHeaderLine } from "./csvFormat";
+import { parseCsvDataLine, parseCsvHeaderLine } from "./csvFormat";
 import { computeEsxtopFieldTree } from "./esxtopTree";
+import type { WorkerPerfSample } from "../../perf/types";
 
 type WorkerRequest = {
   file: File;
@@ -9,17 +10,23 @@ const emitProgress = (data: unknown) => {
   self.postMessage({ type: "progress", data });
 };
 
-const parseCsvRow = (line: string): string[] =>
-  line
-    .replace(/\r$/, "")
-    .split(",")
-    .map((value) => {
-      try {
-        return value.slice(1, -1);
-      } catch {
-        return "";
-      }
-    });
+type WorkerMeasureData = Omit<WorkerPerfSample, "sessionId">;
+
+const emitMeasure = (
+  phase: WorkerMeasureData["phase"],
+  startedAtMs: number,
+  details: Omit<WorkerMeasureData, "durationMs" | "phase" | "startedAtMs"> = {},
+): void => {
+  self.postMessage({
+    type: "measure",
+    data: {
+      ...details,
+      phase,
+      startedAtMs,
+      durationMs: performance.now() - startedAtMs,
+    },
+  });
+};
 
 const readCsvHeader = async (
   file: File,
@@ -97,12 +104,12 @@ const parseCsvRows = async (
         continue;
       }
 
-      rows.push(parseCsvRow(line));
+      rows.push(parseCsvDataLine(line));
     }
   }
 
   if (buffer.length > 0 && firstLineSkipped) {
-    rows.push(parseCsvRow(buffer));
+    rows.push(parseCsvDataLine(buffer));
   }
 
   return rows;
@@ -119,6 +126,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       bytesRead: 0,
       totalBytes: file.size,
     });
+    const headerStartedAtMs = performance.now();
     const fields = await readCsvHeader(file, (bytesRead) => {
       emitProgress({
         fileName: file.name,
@@ -128,6 +136,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         totalBytes: file.size,
       });
     });
+    emitMeasure("worker.readHeader", headerStartedAtMs, {
+      fileName: file.name,
+      fileSizeBytes: file.size,
+      fieldCount: fields.length,
+    });
 
     emitProgress({
       fileName: file.name,
@@ -135,6 +148,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       message: `Computing field tree from ${file.name}`,
       percent: 0,
     });
+    const treeStartedAtMs = performance.now();
     const fieldTree = computeEsxtopFieldTree(fields, (percent) => {
       emitProgress({
         fileName: file.name,
@@ -142,6 +156,11 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         message: `Computing field tree from ${file.name}`,
         percent,
       });
+    });
+    emitMeasure("worker.buildTree", treeStartedAtMs, {
+      fileName: file.name,
+      fileSizeBytes: file.size,
+      fieldCount: fields.length,
     });
 
     emitProgress({
@@ -155,6 +174,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       message: `Parsing data from ${file.name}`,
       percent: 0,
     });
+    const rowsStartedAtMs = performance.now();
     const rows = await parseCsvRows(file, (percent) => {
       emitProgress({
         fileName: file.name,
@@ -163,10 +183,26 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         percent,
       });
     });
+    emitMeasure("worker.parseRows", rowsStartedAtMs, {
+      fileName: file.name,
+      fileSizeBytes: file.size,
+      rowCount: rows.length,
+      fieldCount: fields.length,
+    });
 
+    const transferStartedAtMs = performance.now();
+    const result = { fields, fieldTree, rows };
+    emitMeasure("worker.prepareTransfer", transferStartedAtMs, {
+      fileName: file.name,
+      fileSizeBytes: file.size,
+      rowCount: rows.length,
+      fieldCount: fields.length,
+      transferBytes: 0,
+    });
+    const workerPostStartedAtEpochMs = performance.timeOrigin + performance.now();
     self.postMessage({
       type: "done",
-      data: { fields, fieldTree, rows },
+      data: { ...result, workerPostStartedAtEpochMs },
     });
     self.close();
   } catch (error) {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
-import { parseCsvHeaderLine } from "./csvFormat";
+import { parseCsvDataLine, parseCsvHeaderLine } from "./csvFormat";
 import { esxtopHeaderFields, esxtopHeaderLine } from "../test/fixtures/esxtopHeader";
 
 describe("parseCsvHeaderLine", () => {
@@ -16,5 +16,16 @@ describe("parseCsvHeaderLine", () => {
 
   test("throws on empty header input", () => {
     expect(() => parseCsvHeaderLine("")).toThrow("Empty CSV file");
+  });
+});
+
+describe("parseCsvDataLine", () => {
+  test("preserves the parser's trailing empty column", () => {
+    expect(parseCsvDataLine('"03/16/2026 05:24:56","1.00","NaN",')).toEqual([
+      "03/16/2026 05:24:56",
+      "1.00",
+      "NaN",
+      "",
+    ]);
   });
 });

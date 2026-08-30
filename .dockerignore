@@ -1,6 +1,20 @@
-src-tauri
 .git
-dist
-node_modules
-.devcontainer
 .github
+.devcontainer
+
+node_modules
+dist
+coverage
+.perf
+artifacts
+playwright-report
+test-results
+
+# Real data is supplied to dev/test containers by the Compose source bind mount.
+testdata/real/*
+!testdata/real/expected.json
+# Keep the legacy location out of transitional builds while the fixture is moved.
+src/test/esxtop_sample.csv
+
+# Native Tauri builds remain on their platform-specific CI runners.
+src-tauri

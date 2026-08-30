@@ -1,0 +1,7 @@
+services:
+  workspace:
+    cpuset: "${PERF_CPUSET:-0-7}"
+    mem_limit: "${PERF_MEMORY_LIMIT:-12g}"
+    shm_size: 2gb
+    environment:
+      CI: "1"

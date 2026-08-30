@@ -1,10 +1,11 @@
 import { CdsTree, CdsTreeItem } from "@cds/react/tree-view";
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { TreeNode } from "./TreeNode";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Dataset } from "./models/dataset";
 import { ClarityIcons, blockIcon, blocksGroupIcon, folderIcon } from "@cds/core/icon";
 import { CdsIcon } from "@cds/react/icon";
+import { recordPerfDuration } from "./perf/collector";
 
 ClarityIcons.addIcons(blockIcon, blocksGroupIcon, folderIcon);
 
@@ -24,12 +25,25 @@ interface FlatRow {
   isSelectable: boolean;
 }
 
-const MultiFileMetricBrowser: React.FC<Props> = ({
-  loading,
-  datasets,
-  resetKey,
-  onSelectedChange,
-}) => {
+export interface MultiFileMetricBrowserHandle {
+  expandAll(): boolean;
+  rowCount(): number;
+}
+
+const collectExpandedNodeIds = (
+  nodes: readonly TreeNode[],
+  parentPath: string,
+  expandedNodeIds: Set<string>,
+): void => {
+  for (const node of nodes) {
+    const currentPath = `${parentPath}/${node.id}`;
+    expandedNodeIds.add(currentPath);
+    collectExpandedNodeIds(node.children, currentPath, expandedNodeIds);
+  }
+};
+
+const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((props, ref) => {
+  const { loading, datasets, resetKey, onSelectedChange } = props;
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
   const [selectedNodePath, setSelectedNodePath] = useState<string>("");
 
@@ -39,8 +53,12 @@ const MultiFileMetricBrowser: React.FC<Props> = ({
   }, [resetKey]);
 
   const flatRows = useMemo((): FlatRow[] => {
+    const startedAtMs = performance.now();
     const rows: FlatRow[] = [];
-    if (!datasets) return rows;
+    if (!datasets) {
+      recordPerfDuration("tree.flatten", startedAtMs);
+      return rows;
+    }
 
     const buildMetricRows = (
       nodes: TreeNode[],
@@ -92,6 +110,7 @@ const MultiFileMetricBrowser: React.FC<Props> = ({
       }
     });
 
+    recordPerfDuration("tree.flatten", startedAtMs);
     return rows;
   }, [datasets, expandedNodes]);
 
@@ -103,6 +122,27 @@ const MultiFileMetricBrowser: React.FC<Props> = ({
     estimateSize: () => 36, // 1行の高さをより現実に即した36pxに修正
     overscan: 10,
   });
+
+  useImperativeHandle(
+    ref,
+    () => ({
+      expandAll() {
+        if (!datasets || datasets.length === 0) return false;
+        const expandedNodeIds = new Set<string>();
+        datasets.forEach((dataset, index) => {
+          const fileNodeId = `file-${index}`;
+          expandedNodeIds.add(fileNodeId);
+          collectExpandedNodeIds(dataset.metricFieldTree.children, fileNodeId, expandedNodeIds);
+        });
+        setExpandedNodes(expandedNodeIds);
+        return true;
+      },
+      rowCount() {
+        return flatRows.length;
+      },
+    }),
+    [datasets, flatRows.length],
+  );
 
   const handleToggleExpand = (rowId: string) => {
     setExpandedNodes((prev) => {
@@ -126,7 +166,11 @@ const MultiFileMetricBrowser: React.FC<Props> = ({
   }
 
   return (
-    <div ref={parentRef} style={{ height: "100%", overflowY: "scroll", overflowX: "clip" }}>
+    <div
+      ref={parentRef}
+      data-testid="metric-browser"
+      style={{ height: "100%", overflowY: "scroll", overflowX: "clip" }}
+    >
       <div style={{ overflow: "visible", width: "90vw" }}>
         <CdsTree
           style={{
@@ -142,6 +186,11 @@ const MultiFileMetricBrowser: React.FC<Props> = ({
             return (
               <CdsTreeItem
                 key={row.id}
+                data-testid="metric-row"
+                data-row-id={row.id}
+                data-node-path={row.node.path}
+                data-field-index={row.node.field_index}
+                data-selectable={row.isSelectable ? "true" : "false"}
                 selected={selectedNodePath === row.node.path && row.isSelectable}
                 expanded={row.isExpanded}
                 expandable={row.node.children.length > 0}
@@ -177,6 +226,8 @@ const MultiFileMetricBrowser: React.FC<Props> = ({
       </div>
     </div>
   );
-};
+});
+
+MultiFileMetricBrowser.displayName = "MultiFileMetricBrowser";
 
 export default MultiFileMetricBrowser;

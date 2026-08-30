@@ -1,55 +1,215 @@
-name: Deploy static content to Pages
+name: CI and deploy static content to Pages
 
 on:
   push:
-    branches: ["main"]
-
+  pull_request:
   workflow_dispatch:
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-pages-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build:
+  ci:
+    name: Docker checks and performance monitoring
     runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      # GitHub-hosted results are trend data only. Formal baselines use compose.perf.yaml defaults.
+      PERF_CPUSET: "0-1"
+      PERF_LOGICAL_CPU_COUNT: "2"
+      PERF_MEMORY_LIMIT: 6g
+      PERF_MEMORY_BYTES: "6442450944"
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: "22"
+      - name: Prepare artifact paths and container identity
+        run: |
+          mkdir -p artifacts/diagnostics artifacts/perf artifacts/playwright
+          echo "CONTAINER_UID=$(id -u)" >> "$GITHUB_ENV"
+          echo "CONTAINER_GID=$(id -g)" >> "$GITHUB_ENV"
 
-      - name: Enable Corepack
-        run: corepack enable
+      - name: Show Docker versions
+        run: |
+          docker version
+          docker compose version
 
-      - name: Get node_modules cache
-        uses: actions/cache@v4
-        id: node_modules
-        with:
-          path: |
-            **/node_modules
-          key: ${{ runner.os }}-node_modules-${{ hashFiles('**/yarn.lock') }}
+      - name: Build the shared dev-test image
+        id: docker_image
+        run: docker compose build workspace
 
-      - name: Install dependencies
-        run: corepack yarn install --frozen-lockfile
+      - name: Align dependency volume ownership with the runner
+        run: |
+          docker compose run --rm \
+            --user 0:0 \
+            workspace sh -eu -c '
+              touch /home/node/.cache/yarn/.ci-volume-owner
+              chown -R "$1:$2" \
+                /workspace/node_modules \
+                /home/node/.cache/yarn
+            ' _ "${CONTAINER_UID}" "${CONTAINER_GID}"
 
-      - run: echo "REPOSITORY_NAME=${GITHUB_REPOSITORY#${GITHUB_REPOSITORY_OWNER}/}" >> $GITHUB_ENV
+      - name: Audit current type holes
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        run: |
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace yarn check:type-holes \
+            --mode audit \
+            --output artifacts/perf/type-holes.json
 
-      - name: Build the project
-        run: corepack yarn build
-        env:
-          BASE_PATH: ${{ env.REPOSITORY_NAME }}
+      - name: Typecheck
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        run: |
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace yarn typecheck
 
-      - name: Upload artifact
+      - name: Lint
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        run: |
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace yarn lint
+
+      - name: Unit tests
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        run: |
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace yarn test:unit
+
+      - name: Verify the complete real-data fixture
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace yarn verify:real 2>&1 \
+            | tee artifacts/diagnostics/playwright-console.log
+
+      - name: Build the web application in Docker
+        id: web_build
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        shell: bash
+        run: |
+          pages_base_path=""
+          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF}" == "refs/heads/main" ]]; then
+            pages_base_path="${GITHUB_REPOSITORY#*/}"
+          fi
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            -e BASE_PATH="${pages_base_path}" \
+            workspace yarn build
+
+      - name: Upload Pages artifact
+        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.web_build.outcome == 'success' }}
         uses: actions/upload-pages-artifact@v3
         with:
           path: ./dist
 
+      - name: Record the GitHub-hosted monitoring environment
+        id: perf_environment
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        run: |
+          docker compose -f compose.yaml -f compose.perf.yaml run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e PERF_LOGICAL_CPU_COUNT \
+            -e PERF_MEMORY_BYTES \
+            workspace node --input-type=module --eval '
+              import { readFile, writeFile } from "node:fs/promises";
+              import os from "node:os";
+              const path = "perf/environment.json";
+              const current = JSON.parse(await readFile(path, "utf8"));
+              const cpu = os.cpus()[0]?.model ?? "unknown";
+              const monitoring = {
+                ...current,
+                profile: "github-hosted-monitoring",
+                cpu,
+                logicalCpuCount: Number(process.env.PERF_LOGICAL_CPU_COUNT),
+                memoryBytes: Number(process.env.PERF_MEMORY_BYTES),
+              };
+              await writeFile(path, `${JSON.stringify(monitoring, null, 2)}\n`, "utf8");
+            '
+
+      - name: Run R1-R9 performance monitoring
+        id: performance
+        if: ${{ always() && steps.docker_image.outcome == 'success' && steps.perf_environment.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          docker compose -f compose.yaml -f compose.perf.yaml run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            -e PERF_TRACE_FAILURES=1 \
+            -e PERF_REVISION="${GITHUB_SHA}" \
+            workspace yarn perf:real \
+            --output artifacts/perf/current.json 2>&1 \
+            | tee artifacts/diagnostics/perf-console.log
+
+      - name: Collect console and Worker failure diagnostics
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          : > artifacts/diagnostics/worker-failures.log
+          for log in \
+            artifacts/diagnostics/playwright-console.log \
+            artifacts/diagnostics/perf-console.log
+          do
+            [[ -f "${log}" ]] || continue
+            grep -Eai 'worker.*(error|fail)|((error|fail).*)worker' "${log}" \
+              >> artifacts/diagnostics/worker-failures.log || true
+          done
+
+      - name: Upload performance report
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: performance-monitoring-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            artifacts/perf/current.json
+            artifacts/perf/current.md
+            artifacts/perf/type-holes.json
+
+      - name: Upload Playwright and runtime diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-diagnostics-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            artifacts/playwright/**
+            artifacts/diagnostics/playwright-console.log
+            artifacts/diagnostics/perf-console.log
+            artifacts/diagnostics/worker-failures.log
+
+      - name: Stop Docker services
+        if: ${{ always() }}
+        run: docker compose down --volumes --remove-orphans
+
   deploy:
+    name: Deploy GitHub Pages
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.ci.result == 'success' }}
+    needs: ci
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
-    needs: build
     permissions:
       pages: write
       id-token: write

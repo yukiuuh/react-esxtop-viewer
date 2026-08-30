@@ -1,0 +1,6535 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-08-30T22:49:52.662Z",
+  "commit": "commit1-baseline-v2",
+  "fixture": {
+    "sha256": "aed77252812e19b4e46736243a3a7d9814d97be610276e0028860c6c409ea431",
+    "fileSizeBytes": 91502707,
+    "rowCount": 100,
+    "fieldCount": 128957
+  },
+  "environment": {
+    "profile": "reference-chromium",
+    "os": "Debian GNU/Linux 12 (bookworm)",
+    "cpu": "Intel(R) Xeon(R) Gold 6140 CPU @ 2.30GHz",
+    "logicalCpuCount": 8,
+    "memoryBytes": 12884901888,
+    "sharedMemoryBytes": 2147483648,
+    "nodeVersion": "v24.4.1",
+    "chromiumVersion": "151.0.7922.34",
+    "headless": true,
+    "launchArgs": [
+      "--enable-precise-memory-info"
+    ]
+  },
+  "provenance": {
+    "baseURL": "http://127.0.0.1:4173",
+    "buildId": "1bb67e90-a08e-4cc6-adaa-493cd575aaf8",
+    "buildArtifactSha256": "86519f4ccc98712aff10b60eefb87af4a908bdafc6fd4fdbd3810e3f9b4333ba",
+    "revisionSource": "explicit"
+  },
+  "configuration": {
+    "warmupRuns": 1,
+    "scenarioRunCounts": {
+      "R1": 5,
+      "R2": 5,
+      "R3": 10,
+      "R4": 10,
+      "R5": 10,
+      "R6": 5,
+      "R7": 5,
+      "R8": 5,
+      "R9": 10
+    },
+    "observedWorkerConcurrency": 2,
+    "budgetProfile": "standard"
+  },
+  "scenarios": [
+    {
+      "id": "R1",
+      "name": "single real-data file load",
+      "warmupRuns": 1,
+      "measuredRuns": 5,
+      "metrics": [
+        {
+          "key": "chart.instance.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.listener.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.listener.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.point.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.resize.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.series.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "dataset.remaining.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "heap.mainThreadPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            405139097,
+            405198209,
+            416001756,
+            405082593,
+            395787656
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 395787656,
+            "median": 405139097,
+            "max": 416001756,
+            "mad": 59112,
+            "p95": 416001756
+          }
+        },
+        {
+          "key": "heap.peak.bytes",
+          "unit": "bytes",
+          "samples": [
+            405139097,
+            405198209,
+            416001756,
+            405082593,
+            395787656
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 395787656,
+            "median": 405139097,
+            "max": 416001756,
+            "mad": 59112,
+            "p95": 416001756
+          }
+        },
+        {
+          "key": "heap.totalPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            1981988864,
+            1936408576,
+            1958125568,
+            1697603584,
+            1957433344
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1697603584,
+            "median": 1957433344,
+            "max": 1981988864,
+            "mad": 21024768,
+            "p95": 1981988864
+          }
+        },
+        {
+          "key": "load.resolveParser.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            31.300000071525574,
+            28,
+            28.40000009536743,
+            31.09999990463257,
+            29.5
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 28,
+            "median": 29.5,
+            "max": 31.300000071525574,
+            "mad": 1.5,
+            "p95": 31.300000071525574
+          }
+        },
+        {
+          "key": "load.session.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            19488.900000095367,
+            19700.599999904633,
+            20410.600000023842,
+            19054.599999904633,
+            20163.5
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 19054.599999904633,
+            "median": 19700.599999904633,
+            "max": 20410.600000023842,
+            "mad": 462.90000009536743,
+            "p95": 20410.600000023842
+          }
+        },
+        {
+          "key": "load.total.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            19759.918993,
+            20006.960953999995,
+            20665.197911000025,
+            19321.552609000006,
+            20414.35523300001
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 19321.552609000006,
+            "median": 20006.960953999995,
+            "max": 20665.197911000025,
+            "mad": 407.39427900001465,
+            "p95": 20665.197911000025
+          }
+        },
+        {
+          "key": "longTask.chart.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.chart.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.chart.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.count",
+          "unit": "count",
+          "samples": [
+            3,
+            3,
+            3,
+            3,
+            3
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 3,
+            "median": 3,
+            "max": 3,
+            "mad": 0,
+            "p95": 3
+          }
+        },
+        {
+          "key": "longTask.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7777,
+            7649,
+            7888,
+            7674,
+            7897
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7649,
+            "median": 7777,
+            "max": 7897,
+            "mad": 111,
+            "p95": 7897
+          }
+        },
+        {
+          "key": "longTask.load.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2,
+            "median": 2,
+            "max": 2,
+            "mad": 0,
+            "p95": 2
+          }
+        },
+        {
+          "key": "longTask.load.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7777,
+            7649,
+            7888,
+            7674,
+            7897
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7649,
+            "median": 7777,
+            "max": 7897,
+            "mad": 111,
+            "p95": 7897
+          }
+        },
+        {
+          "key": "longTask.load.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7852,
+            7716,
+            7954,
+            7745,
+            7966
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7716,
+            "median": 7852,
+            "max": 7966,
+            "mad": 107,
+            "p95": 7966
+          }
+        },
+        {
+          "key": "longTask.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7929,
+            7790,
+            8030,
+            7827,
+            8041
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7790,
+            "median": 7929,
+            "max": 8041,
+            "mad": 102,
+            "p95": 8041
+          }
+        },
+        {
+          "key": "main.columnConversion.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            5298,
+            5126.299999952316,
+            5201.199999928474,
+            5308.5,
+            5325.5
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 5126.299999952316,
+            "median": 5298,
+            "max": 5325.5,
+            "mad": 27.5,
+            "p95": 5325.5
+          }
+        },
+        {
+          "key": "main.commitDataset.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            5298,
+            5126.299999952316,
+            5201.199999928474,
+            5308.5,
+            5325.5
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 5126.299999952316,
+            "median": 5298,
+            "max": 5325.5,
+            "mad": 27.5,
+            "p95": 5325.5
+          }
+        },
+        {
+          "key": "main.receiveWorkerResult.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            4798.899951219559,
+            4809.799902439117,
+            5035.800097703934,
+            4635.500146508217,
+            4943.800048828125
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 4635.500146508217,
+            "median": 4809.799902439117,
+            "max": 5035.800097703934,
+            "mad": 134.00014638900757,
+            "p95": 5035.800097703934
+          }
+        },
+        {
+          "key": "metricStore.estimated.bytes",
+          "unit": "bytes",
+          "samples": [
+            103169400,
+            103169400,
+            103169400,
+            103169400,
+            103169400
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 103169400,
+            "median": 103169400,
+            "max": 103169400,
+            "mad": 0,
+            "p95": 103169400
+          }
+        },
+        {
+          "key": "tree.filter.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.19999992847442627,
+            0.09999990463256836,
+            0.10000002384185791,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0.09999990463256836,
+            "max": 0.19999992847442627,
+            "mad": 0.09999990463256836,
+            "p95": 0.19999992847442627
+          }
+        },
+        {
+          "key": "tree.flatten.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.6000000238418579,
+            0.6000000238418579,
+            0.6000000238418579,
+            0.5,
+            0.49999988079071045
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0.49999988079071045,
+            "median": 0.6000000238418579,
+            "max": 0.6000000238418579,
+            "mad": 0,
+            "p95": 0.6000000238418579
+          }
+        },
+        {
+          "key": "worker.active.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "worker.buildTree.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            2405,
+            2345.1999999284744,
+            2409.100000023842,
+            2402.0999999046326,
+            2368.5999999046326
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2345.1999999284744,
+            "median": 2402.0999999046326,
+            "max": 2409.100000023842,
+            "mad": 7.0000001192092896,
+            "p95": 2409.100000023842
+          }
+        },
+        {
+          "key": "worker.numericBuffer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.parseRows.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            5929.899999976158,
+            6358.800000071526,
+            6681.399999976158,
+            5635.899999976158,
+            6476.299999952316
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 5635.899999976158,
+            "median": 6358.800000071526,
+            "max": 6681.399999976158,
+            "mad": 322.59999990463257,
+            "p95": 6681.399999976158
+          }
+        },
+        {
+          "key": "worker.prepareTransfer.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0.09999990463256836,
+            0.10000002384185791,
+            0,
+            0.10000002384185791
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0.09999990463256836,
+            "max": 0.10000002384185791,
+            "mad": 1.1920928955078125e-7,
+            "p95": 0.10000002384185791
+          }
+        },
+        {
+          "key": "worker.readHeader.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            967.6000000238419,
+            975.5,
+            998.5,
+            980.3999999761581,
+            961.6000000238419
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 961.6000000238419,
+            "median": 975.5,
+            "max": 998.5,
+            "mad": 7.899999976158142,
+            "p95": 998.5
+          }
+        },
+        {
+          "key": "worker.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.transfer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "R2",
+      "name": "two renamed real-data files load",
+      "warmupRuns": 1,
+      "measuredRuns": 5,
+      "metrics": [
+        {
+          "key": "chart.instance.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.listener.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.listener.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.point.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.resize.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.series.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "dataset.remaining.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2,
+            "median": 2,
+            "max": 2,
+            "mad": 0,
+            "p95": 2
+          }
+        },
+        {
+          "key": "heap.mainThreadPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            559280576,
+            558706579,
+            558729351,
+            558248527,
+            558870028
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 558248527,
+            "median": 558729351,
+            "max": 559280576,
+            "mad": 140677,
+            "p95": 559280576
+          }
+        },
+        {
+          "key": "heap.peak.bytes",
+          "unit": "bytes",
+          "samples": [
+            559280576,
+            558706579,
+            558729351,
+            558248527,
+            558870028
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 558248527,
+            "median": 558729351,
+            "max": 559280576,
+            "mad": 140677,
+            "p95": 559280576
+          }
+        },
+        {
+          "key": "heap.totalPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            2534670336,
+            2238799872,
+            2430603264,
+            2286645248,
+            2427789312
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2238799872,
+            "median": 2427789312,
+            "max": 2534670336,
+            "mad": 106881024,
+            "p95": 2534670336
+          }
+        },
+        {
+          "key": "load.resolveParser.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            62.60000002384186,
+            59.300000071525574,
+            64.10000002384186,
+            47.300000071525574,
+            57.39999997615814
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 47.300000071525574,
+            "median": 59.300000071525574,
+            "max": 64.10000002384186,
+            "mad": 3.299999952316284,
+            "p95": 64.10000002384186
+          }
+        },
+        {
+          "key": "load.session.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            26707.5,
+            24508.200000047684,
+            22529.400000095367,
+            25054.699999928474,
+            27579.699999928474
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 22529.400000095367,
+            "median": 25054.699999928474,
+            "max": 27579.699999928474,
+            "mad": 1652.8000000715256,
+            "p95": 27579.699999928474
+          }
+        },
+        {
+          "key": "load.total.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            27039.67009900001,
+            24796.884673000022,
+            22792.844741000037,
+            25341.78997699998,
+            27883.158735000005
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 22792.844741000037,
+            "median": 25341.78997699998,
+            "max": 27883.158735000005,
+            "mad": 1697.8801220000314,
+            "p95": 27883.158735000005
+          }
+        },
+        {
+          "key": "longTask.chart.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.chart.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.chart.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.count",
+          "unit": "count",
+          "samples": [
+            4,
+            4,
+            4,
+            3,
+            4
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 3,
+            "median": 4,
+            "max": 4,
+            "mad": 0,
+            "p95": 4
+          }
+        },
+        {
+          "key": "longTask.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7767,
+            7015,
+            7348,
+            7601,
+            7839
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7015,
+            "median": 7601,
+            "max": 7839,
+            "mad": 238,
+            "p95": 7839
+          }
+        },
+        {
+          "key": "longTask.load.count",
+          "unit": "count",
+          "samples": [
+            3,
+            3,
+            3,
+            2,
+            3
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2,
+            "median": 3,
+            "max": 3,
+            "mad": 0,
+            "p95": 3
+          }
+        },
+        {
+          "key": "longTask.load.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7767,
+            7015,
+            7348,
+            7601,
+            7839
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7015,
+            "median": 7601,
+            "max": 7839,
+            "mad": 238,
+            "p95": 7839
+          }
+        },
+        {
+          "key": "longTask.load.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            15424,
+            13115,
+            13266,
+            14910,
+            15693
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 13115,
+            "median": 14910,
+            "max": 15693,
+            "mad": 783,
+            "p95": 15693
+          }
+        },
+        {
+          "key": "longTask.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            15500,
+            13190,
+            13323,
+            14989,
+            15771
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 13190,
+            "median": 14989,
+            "max": 15771,
+            "mad": 782,
+            "p95": 15771
+          }
+        },
+        {
+          "key": "main.columnConversion.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            10021.5,
+            8525.899999976158,
+            8462.799999952316,
+            10273.49999988079,
+            10510.699999928474
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 8462.799999952316,
+            "median": 10021.5,
+            "max": 10510.699999928474,
+            "mad": 489.1999999284744,
+            "p95": 10510.699999928474
+          }
+        },
+        {
+          "key": "main.commitDataset.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            10021.5,
+            8525.899999976158,
+            8462.799999952316,
+            10273.49999988079,
+            10510.699999928474
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 8462.799999952316,
+            "median": 10021.5,
+            "max": 10510.699999928474,
+            "mad": 489.1999999284744,
+            "p95": 10510.699999928474
+          }
+        },
+        {
+          "key": "main.receiveWorkerResult.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            16851.4999512434,
+            15535.000244021416,
+            12762.599951148033,
+            16077.299902200699,
+            16925.000341773033
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 12762.599951148033,
+            "median": 16077.299902200699,
+            "max": 16925.000341773033,
+            "mad": 774.2000490427017,
+            "p95": 16925.000341773033
+          }
+        },
+        {
+          "key": "metricStore.estimated.bytes",
+          "unit": "bytes",
+          "samples": [
+            206338800,
+            206338800,
+            206338800,
+            206338800,
+            206338800
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 206338800,
+            "median": 206338800,
+            "max": 206338800,
+            "mad": 0,
+            "p95": 206338800
+          }
+        },
+        {
+          "key": "tree.filter.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.10000002384185791,
+            0,
+            0.09999990463256836,
+            0.10000002384185791,
+            0.10000002384185791
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0.10000002384185791,
+            "max": 0.10000002384185791,
+            "mad": 0,
+            "p95": 0.10000002384185791
+          }
+        },
+        {
+          "key": "tree.flatten.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.5000001192092896,
+            0.5,
+            0.19999992847442627,
+            0.49999988079071045,
+            0.7000000476837158
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0.19999992847442627,
+            "median": 0.5,
+            "max": 0.7000000476837158,
+            "mad": 1.1920928955078125e-7,
+            "p95": 0.7000000476837158
+          }
+        },
+        {
+          "key": "worker.active.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2,
+            "median": 2,
+            "max": 2,
+            "mad": 0,
+            "p95": 2
+          }
+        },
+        {
+          "key": "worker.buildTree.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            4697.799999952316,
+            4728.100000023842,
+            4820.600000023842,
+            4392.600000023842,
+            4955.299999952316
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 4392.600000023842,
+            "median": 4728.100000023842,
+            "max": 4955.299999952316,
+            "mad": 92.5,
+            "p95": 4955.299999952316
+          }
+        },
+        {
+          "key": "worker.numericBuffer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.parseRows.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            12038,
+            12230.099999904633,
+            9612,
+            10468.900000095367,
+            12959.5
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 9612,
+            "median": 12038,
+            "max": 12959.5,
+            "mad": 921.5,
+            "p95": 12959.5
+          }
+        },
+        {
+          "key": "worker.prepareTransfer.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.19999992847442627,
+            0,
+            0.09999990463256836,
+            0.09999990463256836,
+            0.10000002384185791
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0.09999990463256836,
+            "max": 0.19999992847442627,
+            "mad": 1.1920928955078125e-7,
+            "p95": 0.19999992847442627
+          }
+        },
+        {
+          "key": "worker.readHeader.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1849.700000166893,
+            1791.0999999046326,
+            1872.3000000715256,
+            1438.3999999761581,
+            1846.9999998807907
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1438.3999999761581,
+            "median": 1846.9999998807907,
+            "max": 1872.3000000715256,
+            "mad": 25.300000190734863,
+            "p95": 1872.3000000715256
+          }
+        },
+        {
+          "key": "worker.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.transfer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "R3",
+      "name": "leaf metric render",
+      "warmupRuns": 1,
+      "measuredRuns": 10,
+      "metrics": [
+        {
+          "key": "chart.afterPlot.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1460.3999999761581,
+            1546,
+            1402.7999999523163,
+            1377,
+            1451.8000000715256,
+            1488.2000000476837,
+            1483.1000000238419,
+            1515.7000000476837,
+            1487.1000000238419,
+            1448.0999999046326
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1377,
+            "median": 1471.75,
+            "max": 1546,
+            "mad": 21.80000001192093,
+            "p95": 1546
+          }
+        },
+        {
+          "key": "chart.buildSeries.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.19999992847442627,
+            0.30000007152557373,
+            0.20000004768371582,
+            0.20000004768371582,
+            0.20000004768371582,
+            0.5,
+            0.20000004768371582,
+            0.3999999761581421,
+            0.19999992847442627,
+            0.2999999523162842
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0.19999992847442627,
+            "median": 0.20000004768371582,
+            "max": 0.5,
+            "mad": 1.1920928955078125e-7,
+            "p95": 0.5
+          }
+        },
+        {
+          "key": "chart.instance.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.listener.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.listener.remaining.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.point.count",
+          "unit": "count",
+          "samples": [
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 100,
+            "median": 100,
+            "max": 100,
+            "mad": 0,
+            "p95": 100
+          }
+        },
+        {
+          "key": "chart.resize.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.series.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "dataset.remaining.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "heap.mainThreadPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            201303052,
+            199929790,
+            397854042,
+            405448006,
+            194777190,
+            203370404,
+            202673948,
+            195941078,
+            194857471,
+            417381214
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 194777190,
+            "median": 201988500,
+            "max": 417381214,
+            "mad": 6589225.5,
+            "p95": 417381214
+          }
+        },
+        {
+          "key": "heap.peak.bytes",
+          "unit": "bytes",
+          "samples": [
+            201303052,
+            199929790,
+            397854042,
+            405448006,
+            194777190,
+            203370404,
+            202673948,
+            195941078,
+            194857471,
+            417381214
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 194777190,
+            "median": 201988500,
+            "max": 417381214,
+            "mad": 6589225.5,
+            "p95": 417381214
+          }
+        },
+        {
+          "key": "heap.totalPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            1853190144,
+            1852133376,
+            1697693696,
+            1910571008,
+            1864073216,
+            1655492608,
+            1656356864,
+            1655930880,
+            1658429440,
+            1895084032
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1655492608,
+            "median": 1774913536,
+            "max": 1910571008,
+            "mad": 117520384,
+            "p95": 1910571008
+          }
+        },
+        {
+          "key": "longTask.chart.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 2,
+            "median": 2,
+            "max": 2,
+            "mad": 0,
+            "p95": 2
+          }
+        },
+        {
+          "key": "longTask.chart.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            774,
+            803,
+            858,
+            831,
+            775,
+            769,
+            809,
+            825,
+            815,
+            900
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 769,
+            "median": 812,
+            "max": 900,
+            "mad": 28,
+            "p95": 900
+          }
+        },
+        {
+          "key": "longTask.chart.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1431,
+            1515,
+            1377,
+            1351,
+            1422,
+            1462,
+            1453,
+            1488,
+            1458,
+            1421
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1351,
+            "median": 1442,
+            "max": 1515,
+            "mad": 20.5,
+            "p95": 1515
+          }
+        },
+        {
+          "key": "longTask.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 2,
+            "median": 2,
+            "max": 2,
+            "mad": 0,
+            "p95": 2
+          }
+        },
+        {
+          "key": "longTask.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            774,
+            803,
+            858,
+            831,
+            775,
+            769,
+            809,
+            825,
+            815,
+            900
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 769,
+            "median": 812,
+            "max": 900,
+            "mad": 28,
+            "p95": 900
+          }
+        },
+        {
+          "key": "longTask.load.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.load.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.load.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1431,
+            1515,
+            1377,
+            1351,
+            1422,
+            1462,
+            1453,
+            1488,
+            1458,
+            1421
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1351,
+            "median": 1442,
+            "max": 1515,
+            "mad": 20.5,
+            "p95": 1515
+          }
+        },
+        {
+          "key": "main.columnConversion.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "metricStore.estimated.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.active.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.numericBuffer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.transfer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "R4",
+      "name": "group metric render",
+      "warmupRuns": 1,
+      "measuredRuns": 10,
+      "metrics": [
+        {
+          "key": "chart.afterPlot.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1667.6000000238419,
+            1763.8999999761581,
+            1685.2000000476837,
+            1785.4000000953674,
+            1530.5,
+            1719.8999999761581,
+            1701.1999999284744,
+            1711.5,
+            1756.6999999284744,
+            1701.6000000238419
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1530.5,
+            "median": 1706.550000011921,
+            "max": 1785.4000000953674,
+            "mad": 30.149999976158142,
+            "p95": 1785.4000000953674
+          }
+        },
+        {
+          "key": "chart.buildSeries.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.30000007152557373,
+            0.5,
+            0.3999999761581421,
+            0.40000009536743164,
+            0.2999999523162842,
+            0.3999999761581421,
+            0.2999999523162842,
+            0.2999999523162842,
+            0.3999999761581421,
+            0.2999999523162842
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0.2999999523162842,
+            "median": 0.3500000238418579,
+            "max": 0.5,
+            "mad": 0.05000007152557373,
+            "p95": 0.5
+          }
+        },
+        {
+          "key": "chart.instance.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.listener.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.listener.remaining.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.point.count",
+          "unit": "count",
+          "samples": [
+            2400,
+            2400,
+            2400,
+            2400,
+            2400,
+            2400,
+            2400,
+            2400,
+            2400,
+            2400
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 2400,
+            "median": 2400,
+            "max": 2400,
+            "mad": 0,
+            "p95": 2400
+          }
+        },
+        {
+          "key": "chart.resize.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.series.count",
+          "unit": "count",
+          "samples": [
+            24,
+            24,
+            24,
+            24,
+            24,
+            24,
+            24,
+            24,
+            24,
+            24
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 24,
+            "median": 24,
+            "max": 24,
+            "mad": 0,
+            "p95": 24
+          }
+        },
+        {
+          "key": "dataset.remaining.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "heap.mainThreadPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            199492003,
+            205029569,
+            205134866,
+            203512994,
+            205178174,
+            206071007,
+            200287251,
+            201671124,
+            174780744,
+            205212623
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 174780744,
+            "median": 204271281.5,
+            "max": 206071007,
+            "mad": 1370533.5,
+            "p95": 206071007
+          }
+        },
+        {
+          "key": "heap.peak.bytes",
+          "unit": "bytes",
+          "samples": [
+            199492003,
+            205029569,
+            205134866,
+            203512994,
+            205178174,
+            206071007,
+            200287251,
+            201671124,
+            174780744,
+            205212623
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 174780744,
+            "median": 204271281.5,
+            "max": 206071007,
+            "mad": 1370533.5,
+            "p95": 206071007
+          }
+        },
+        {
+          "key": "heap.totalPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            1869086720,
+            1875771392,
+            1878511616,
+            1872359424,
+            1873973248,
+            1888509952,
+            1873375232,
+            1883127808,
+            1880993792,
+            1677455360
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1677455360,
+            "median": 1874872320,
+            "max": 1888509952,
+            "mad": 4712448,
+            "p95": 1888509952
+          }
+        },
+        {
+          "key": "longTask.chart.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            3,
+            2,
+            2,
+            2,
+            2,
+            3,
+            2
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 2,
+            "median": 2,
+            "max": 3,
+            "mad": 0,
+            "p95": 3
+          }
+        },
+        {
+          "key": "longTask.chart.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            820,
+            872,
+            889,
+            890,
+            783,
+            845,
+            835,
+            848,
+            891,
+            840
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 783,
+            "median": 846.5,
+            "max": 891,
+            "mad": 26,
+            "p95": 891
+          }
+        },
+        {
+          "key": "longTask.chart.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1626,
+            1717,
+            1641,
+            1787,
+            1482,
+            1672,
+            1651,
+            1669,
+            1757,
+            1655
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1482,
+            "median": 1662,
+            "max": 1787,
+            "mad": 28.5,
+            "p95": 1787
+          }
+        },
+        {
+          "key": "longTask.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            3,
+            2,
+            2,
+            2,
+            2,
+            3,
+            2
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 2,
+            "median": 2,
+            "max": 3,
+            "mad": 0,
+            "p95": 3
+          }
+        },
+        {
+          "key": "longTask.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            820,
+            872,
+            889,
+            890,
+            783,
+            845,
+            835,
+            848,
+            891,
+            840
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 783,
+            "median": 846.5,
+            "max": 891,
+            "mad": 26,
+            "p95": 891
+          }
+        },
+        {
+          "key": "longTask.load.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.load.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.load.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1626,
+            1717,
+            1641,
+            1787,
+            1482,
+            1672,
+            1651,
+            1669,
+            1757,
+            1655
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1482,
+            "median": 1662,
+            "max": 1787,
+            "mad": 28.5,
+            "p95": 1787
+          }
+        },
+        {
+          "key": "main.columnConversion.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "metricStore.estimated.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.active.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.numericBuffer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.transfer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "R5",
+      "name": "fixed keyword filter",
+      "warmupRuns": 1,
+      "measuredRuns": 10,
+      "metrics": [
+        {
+          "key": "chart.instance.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.listener.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.listener.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.point.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.resize.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.series.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "dataset.remaining.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "heap.mainThreadPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "heap.peak.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "heap.totalPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            1710055424,
+            1495252992,
+            1491693568,
+            1466744832,
+            1695436800,
+            1518948352,
+            1464696832,
+            1467428864,
+            1461194752,
+            1463480320
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1461194752,
+            "median": 1479561216,
+            "max": 1710055424,
+            "mad": 15886336,
+            "p95": 1710055424
+          }
+        },
+        {
+          "key": "longTask.chart.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.chart.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.chart.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            2
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 2,
+            "mad": 0,
+            "p95": 2
+          }
+        },
+        {
+          "key": "longTask.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            340,
+            280,
+            292,
+            280,
+            311,
+            339,
+            358,
+            294,
+            334,
+            393
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 280,
+            "median": 322.5,
+            "max": 393,
+            "mad": 29.5,
+            "p95": 393
+          }
+        },
+        {
+          "key": "longTask.load.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.load.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.load.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            340,
+            280,
+            292,
+            280,
+            311,
+            339,
+            358,
+            294,
+            334,
+            444
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 280,
+            "median": 322.5,
+            "max": 444,
+            "mad": 29.5,
+            "p95": 444
+          }
+        },
+        {
+          "key": "main.columnConversion.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "metricStore.estimated.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "tree.filter.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            153.60000002384186,
+            105.59999990463257,
+            106.29999995231628,
+            99.69999992847443,
+            107.5,
+            114.5,
+            114.10000002384186,
+            110.20000004768372,
+            157.10000002384186,
+            170.79999995231628
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 99.69999992847443,
+            "median": 112.15000003576279,
+            "max": 170.79999995231628,
+            "mad": 6.200000107288361,
+            "p95": 170.79999995231628
+          }
+        },
+        {
+          "key": "tree.flatten.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            119.79999995231628,
+            111.80000007152557,
+            118.60000002384186,
+            113.20000004768372,
+            133.70000004768372,
+            149,
+            120.79999995231628,
+            115.20000004768372,
+            107.90000009536743,
+            146.59999990463257
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 107.90000009536743,
+            "median": 119.19999998807907,
+            "max": 149,
+            "mad": 6.699999928474426,
+            "p95": 149
+          }
+        },
+        {
+          "key": "tree.virtualList.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            956.7276230000425,
+            921.0675539999502,
+            947.2503670000006,
+            953.3859699999448,
+            976.1321049998514,
+            1017.3034449999686,
+            992.1705659998115,
+            967.205219999887,
+            956.385108999908,
+            1022.49457300012
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 921.0675539999502,
+            "median": 961.9664214999648,
+            "max": 1022.49457300012,
+            "mad": 14.440868999925442,
+            "p95": 1022.49457300012
+          }
+        },
+        {
+          "key": "worker.active.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.numericBuffer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.transfer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "R6",
+      "name": "replace an in-flight load session",
+      "warmupRuns": 1,
+      "measuredRuns": 5,
+      "metrics": [
+        {
+          "key": "chart.instance.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.listener.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.listener.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.point.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.resize.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.series.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "dataset.remaining.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "heap.mainThreadPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            558855495,
+            558751562,
+            558304414,
+            558737332,
+            558786503
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 558304414,
+            "median": 558751562,
+            "max": 558855495,
+            "mad": 34941,
+            "p95": 558855495
+          }
+        },
+        {
+          "key": "heap.peak.bytes",
+          "unit": "bytes",
+          "samples": [
+            558855495,
+            558751562,
+            558304414,
+            558737332,
+            558786503
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 558304414,
+            "median": 558751562,
+            "max": 558855495,
+            "mad": 34941,
+            "p95": 558855495
+          }
+        },
+        {
+          "key": "heap.totalPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            2456457216,
+            2445619200,
+            2447392768,
+            2453475328,
+            2468646912
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2445619200,
+            "median": 2453475328,
+            "max": 2468646912,
+            "mad": 6082560,
+            "p95": 2468646912
+          }
+        },
+        {
+          "key": "load.abort.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            21833.699999928474,
+            14157.200000047684,
+            13728.099999904633,
+            20771.400000095367,
+            22015.100000023842
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 13728.099999904633,
+            "median": 20771.400000095367,
+            "max": 22015.100000023842,
+            "mad": 1243.6999999284744,
+            "p95": 22015.100000023842
+          }
+        },
+        {
+          "key": "load.replacementOwnsFinal.count",
+          "unit": "count",
+          "samples": [
+            0,
+            1,
+            1,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "load.resolveParser.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            2.600000023841858,
+            3.3000000715255737,
+            3,
+            2.899999976158142,
+            4
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2.600000023841858,
+            "median": 3,
+            "max": 4,
+            "mad": 0.30000007152557373,
+            "p95": 4
+          }
+        },
+        {
+          "key": "load.session.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            45930.299999952316,
+            47256,
+            46001.40000009537,
+            43898.799999952316,
+            46434.799999952316
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 43898.799999952316,
+            "median": 46001.40000009537,
+            "max": 47256,
+            "mad": 433.39999985694885,
+            "p95": 47256
+          }
+        },
+        {
+          "key": "load.staleCommit.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "longTask.chart.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.chart.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.chart.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.count",
+          "unit": "count",
+          "samples": [
+            3,
+            3,
+            3,
+            3,
+            3
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 3,
+            "median": 3,
+            "max": 3,
+            "mad": 0,
+            "p95": 3
+          }
+        },
+        {
+          "key": "longTask.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            8153,
+            8214,
+            7867,
+            7280,
+            8184
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7280,
+            "median": 8153,
+            "max": 8214,
+            "mad": 61,
+            "p95": 8214
+          }
+        },
+        {
+          "key": "longTask.load.count",
+          "unit": "count",
+          "samples": [
+            1,
+            2,
+            3,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 3,
+            "mad": 0,
+            "p95": 3
+          }
+        },
+        {
+          "key": "longTask.load.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            8153,
+            8214,
+            7867,
+            6921,
+            8184
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 6921,
+            "median": 8153,
+            "max": 8214,
+            "mad": 61,
+            "p95": 8214
+          }
+        },
+        {
+          "key": "longTask.load.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            8153,
+            16103,
+            15693,
+            6921,
+            8184
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 6921,
+            "median": 8184,
+            "max": 16103,
+            "mad": 1263,
+            "p95": 16103
+          }
+        },
+        {
+          "key": "longTask.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            15522,
+            16192,
+            15693,
+            14280,
+            16192
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 14280,
+            "median": 15693,
+            "max": 16192,
+            "mad": 499,
+            "p95": 16192
+          }
+        },
+        {
+          "key": "main.columnConversion.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            10285.599999904633,
+            10665.5,
+            10515.600000023842,
+            9174.199999928474,
+            10648.49999988079
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 9174.199999928474,
+            "median": 10515.600000023842,
+            "max": 10665.5,
+            "mad": 149.89999997615814,
+            "p95": 10665.5
+          }
+        },
+        {
+          "key": "main.commitDataset.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            10285.599999904633,
+            10665.5,
+            10515.600000023842,
+            9174.199999928474,
+            10648.49999988079
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 9174.199999928474,
+            "median": 10515.600000023842,
+            "max": 10665.5,
+            "mad": 149.89999997615814,
+            "p95": 10665.5
+          }
+        },
+        {
+          "key": "main.receiveWorkerResult.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            17253.200000047684,
+            17433.500146627426,
+            16476.500195384026,
+            16401.500195384026,
+            17263.199902296066
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 16401.500195384026,
+            "median": 17253.200000047684,
+            "max": 17433.500146627426,
+            "mad": 180.30014657974243,
+            "p95": 17433.500146627426
+          }
+        },
+        {
+          "key": "metricStore.estimated.bytes",
+          "unit": "bytes",
+          "samples": [
+            103169400,
+            103169400,
+            103169400,
+            103169400,
+            103169400
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 103169400,
+            "median": 103169400,
+            "max": 103169400,
+            "mad": 0,
+            "p95": 103169400
+          }
+        },
+        {
+          "key": "tree.filter.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.10000002384185791,
+            0,
+            0,
+            0.10000002384185791,
+            0.10000002384185791
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0.10000002384185791,
+            "max": 0.10000002384185791,
+            "mad": 0,
+            "p95": 0.10000002384185791
+          }
+        },
+        {
+          "key": "tree.flatten.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.8000000715255737,
+            0.9000000953674316,
+            0.8000000715255737,
+            0.5999999046325684,
+            1.0999999046325684
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0.5999999046325684,
+            "median": 0.8000000715255737,
+            "max": 1.0999999046325684,
+            "mad": 0.10000002384185791,
+            "p95": 1.0999999046325684
+          }
+        },
+        {
+          "key": "worker.active.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2,
+            "median": 2,
+            "max": 2,
+            "mad": 0,
+            "p95": 2
+          }
+        },
+        {
+          "key": "worker.buildTree.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            4844.299999952316,
+            4836.200000047684,
+            4877.799999952316,
+            4767.599999904633,
+            4704.700000047684
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 4704.700000047684,
+            "median": 4836.200000047684,
+            "max": 4877.799999952316,
+            "mad": 41.59999990463257,
+            "p95": 4877.799999952316
+          }
+        },
+        {
+          "key": "worker.numericBuffer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.parseRows.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            11634.200000047684,
+            12351.00000011921,
+            12158.100000143051,
+            11672.5,
+            11906.899999976158
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 11634.200000047684,
+            "median": 11906.899999976158,
+            "max": 12351.00000011921,
+            "mad": 251.200000166893,
+            "p95": 12351.00000011921
+          }
+        },
+        {
+          "key": "worker.prepareTransfer.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0.10000002384185791,
+            0.10000002384185791,
+            0.20000004768371582,
+            0.10000002384185791
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0.10000002384185791,
+            "max": 0.20000004768371582,
+            "mad": 0,
+            "p95": 0.20000004768371582
+          }
+        },
+        {
+          "key": "worker.readHeader.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1796.7000000476837,
+            1834.6000000238419,
+            1844.5999999046326,
+            1760,
+            1780.8000000715256
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1760,
+            "median": 1796.7000000476837,
+            "max": 1844.5999999046326,
+            "mad": 36.700000047683716,
+            "p95": 1844.5999999046326
+          }
+        },
+        {
+          "key": "worker.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.transfer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "R7",
+      "name": "clear loaded data and collect garbage",
+      "warmupRuns": 1,
+      "measuredRuns": 5,
+      "metrics": [
+        {
+          "key": "chart.afterPlot.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1531.6000000238419,
+            1447.2000000476837,
+            1544.7999999523163,
+            1490.6999999284744,
+            1489.2000000476837
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1447.2000000476837,
+            "median": 1490.6999999284744,
+            "max": 1544.7999999523163,
+            "mad": 40.90000009536743,
+            "p95": 1544.7999999523163
+          }
+        },
+        {
+          "key": "chart.buildSeries.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.30000007152557373,
+            0.20000004768371582,
+            0.2999999523162842,
+            0.19999992847442627,
+            0.20000004768371582
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0.19999992847442627,
+            "median": 0.20000004768371582,
+            "max": 0.30000007152557373,
+            "mad": 1.1920928955078125e-7,
+            "p95": 0.30000007152557373
+          }
+        },
+        {
+          "key": "chart.instance.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.listener.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.listener.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.point.count",
+          "unit": "count",
+          "samples": [
+            100,
+            100,
+            100,
+            100,
+            100
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 100,
+            "median": 100,
+            "max": 100,
+            "mad": 0,
+            "p95": 100
+          }
+        },
+        {
+          "key": "chart.resize.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.series.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "dataset.clear.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.20000004768371582,
+            0.20000004768371582,
+            0.20000004768371582,
+            0.19999992847442627,
+            0.19999992847442627
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0.19999992847442627,
+            "median": 0.20000004768371582,
+            "max": 0.20000004768371582,
+            "mad": 0,
+            "p95": 0.20000004768371582
+          }
+        },
+        {
+          "key": "dataset.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "heap.mainThreadPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            405247468,
+            393414093,
+            413200694,
+            401764577,
+            415803941
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 393414093,
+            "median": 405247468,
+            "max": 415803941,
+            "mad": 7953226,
+            "p95": 415803941
+          }
+        },
+        {
+          "key": "heap.peak.bytes",
+          "unit": "bytes",
+          "samples": [
+            405247468,
+            393414093,
+            413200694,
+            401764577,
+            415803941
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 393414093,
+            "median": 405247468,
+            "max": 415803941,
+            "mad": 7953226,
+            "p95": 415803941
+          }
+        },
+        {
+          "key": "heap.retained.bytes",
+          "unit": "bytes",
+          "samples": [
+            168816297,
+            168820564,
+            168752374,
+            168815728,
+            168752338
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 168752338,
+            "median": 168815728,
+            "max": 168820564,
+            "mad": 4836,
+            "p95": 168820564
+          }
+        },
+        {
+          "key": "heap.totalPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            1576624128,
+            1781751808,
+            1914032128,
+            1533161472,
+            1947709440
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1533161472,
+            "median": 1781751808,
+            "max": 1947709440,
+            "mad": 165957632,
+            "p95": 1947709440
+          }
+        },
+        {
+          "key": "load.resolveParser.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            28.899999976158142,
+            28,
+            29.199999928474426,
+            29.100000023841858,
+            25.600000023841858
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 25.600000023841858,
+            "median": 28.899999976158142,
+            "max": 29.199999928474426,
+            "mad": 0.2999999523162842,
+            "p95": 29.199999928474426
+          }
+        },
+        {
+          "key": "load.session.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            19890.100000023842,
+            20769.200000047684,
+            19918.699999928474,
+            20453.399999976158,
+            19958.5
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 19890.100000023842,
+            "median": 19958.5,
+            "max": 20769.200000047684,
+            "mad": 68.39999997615814,
+            "p95": 20769.200000047684
+          }
+        },
+        {
+          "key": "longTask.chart.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2,
+            "median": 2,
+            "max": 2,
+            "mad": 0,
+            "p95": 2
+          }
+        },
+        {
+          "key": "longTask.chart.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            848,
+            768,
+            978,
+            795,
+            925
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 768,
+            "median": 848,
+            "max": 978,
+            "mad": 77,
+            "p95": 978
+          }
+        },
+        {
+          "key": "longTask.chart.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1501,
+            1417,
+            1513,
+            1467,
+            1464
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1417,
+            "median": 1467,
+            "max": 1513,
+            "mad": 34,
+            "p95": 1513
+          }
+        },
+        {
+          "key": "longTask.count",
+          "unit": "count",
+          "samples": [
+            5,
+            5,
+            5,
+            5,
+            5
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 5,
+            "median": 5,
+            "max": 5,
+            "mad": 0,
+            "p95": 5
+          }
+        },
+        {
+          "key": "longTask.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7809,
+            7853,
+            7145,
+            8069,
+            8443
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7145,
+            "median": 7853,
+            "max": 8443,
+            "mad": 216,
+            "p95": 8443
+          }
+        },
+        {
+          "key": "longTask.load.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2,
+            "median": 2,
+            "max": 2,
+            "mad": 0,
+            "p95": 2
+          }
+        },
+        {
+          "key": "longTask.load.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7809,
+            7853,
+            7145,
+            8069,
+            8443
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7145,
+            "median": 7853,
+            "max": 8443,
+            "mad": 216,
+            "p95": 8443
+          }
+        },
+        {
+          "key": "longTask.load.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7876,
+            7922,
+            7213,
+            8136,
+            8509
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7213,
+            "median": 7922,
+            "max": 8509,
+            "mad": 214,
+            "p95": 8509
+          }
+        },
+        {
+          "key": "longTask.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            9450,
+            9415,
+            8800,
+            9681,
+            10048
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 8800,
+            "median": 9450,
+            "max": 10048,
+            "mad": 231,
+            "p95": 10048
+          }
+        },
+        {
+          "key": "main.columnConversion.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            5395.5,
+            5236.5,
+            4617.600000023842,
+            5459.199999928474,
+            5742.100000023842
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 4617.600000023842,
+            "median": 5395.5,
+            "max": 5742.100000023842,
+            "mad": 159,
+            "p95": 5742.100000023842
+          }
+        },
+        {
+          "key": "main.commitDataset.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            5395.5,
+            5236.5,
+            4617.600000023842,
+            5459.199999928474,
+            5742.100000023842
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 4617.600000023842,
+            "median": 5395.5,
+            "max": 5742.100000023842,
+            "mad": 159,
+            "p95": 5742.100000023842
+          }
+        },
+        {
+          "key": "main.receiveWorkerResult.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            4886.200048804283,
+            5040.900048851967,
+            4929.199755907059,
+            5085.099804759026,
+            5015.7001953125
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 4886.200048804283,
+            "median": 5015.7001953125,
+            "max": 5085.099804759026,
+            "mad": 69.39960944652557,
+            "p95": 5085.099804759026
+          }
+        },
+        {
+          "key": "metricStore.estimated.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "tree.filter.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.19999992847442627,
+            0.10000002384185791,
+            0.10000002384185791,
+            0.20000004768371582,
+            0.20000004768371582
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0.10000002384185791,
+            "median": 0.19999992847442627,
+            "max": 0.20000004768371582,
+            "mad": 1.1920928955078125e-7,
+            "p95": 0.20000004768371582
+          }
+        },
+        {
+          "key": "tree.flatten.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.8000000715255737,
+            0.5,
+            0.49999988079071045,
+            0.6000000238418579,
+            0.49999988079071045
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0.49999988079071045,
+            "median": 0.5,
+            "max": 0.8000000715255737,
+            "mad": 1.1920928955078125e-7,
+            "p95": 0.8000000715255737
+          }
+        },
+        {
+          "key": "worker.active.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "worker.buildTree.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            2446.600000023842,
+            2523,
+            2502.899999976158,
+            2362.8000000715256,
+            2500.7999999523163
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2362.8000000715256,
+            "median": 2500.7999999523163,
+            "max": 2523,
+            "mad": 22.200000047683716,
+            "p95": 2523
+          }
+        },
+        {
+          "key": "worker.numericBuffer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.parseRows.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            6085.899999976158,
+            6847.200000047684,
+            6840.799999952316,
+            6555.899999976158,
+            5634.899999976158
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 5634.899999976158,
+            "median": 6555.899999976158,
+            "max": 6847.200000047684,
+            "mad": 291.3000000715256,
+            "p95": 6847.200000047684
+          }
+        },
+        {
+          "key": "worker.prepareTransfer.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0.09999990463256836,
+            0,
+            0.10000002384185791,
+            0.09999990463256836
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0.09999990463256836,
+            "max": 0.10000002384185791,
+            "mad": 1.1920928955078125e-7,
+            "p95": 0.10000002384185791
+          }
+        },
+        {
+          "key": "worker.readHeader.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            990.8000000715256,
+            1035,
+            943.3999999761581,
+            908.7000000476837,
+            978.2999999523163
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 908.7000000476837,
+            "median": 978.2999999523163,
+            "max": 1035,
+            "mad": 34.89999997615814,
+            "p95": 1035
+          }
+        },
+        {
+          "key": "worker.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.transfer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "R8",
+      "name": "three load-render-clear cycles",
+      "warmupRuns": 1,
+      "measuredRuns": 5,
+      "metrics": [
+        {
+          "key": "chart.afterPlot.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1281.5999999046326,
+            1369.2000000476837,
+            1354.3999999761581,
+            1267.4000000953674,
+            1281.6000000238419
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1267.4000000953674,
+            "median": 1281.6000000238419,
+            "max": 1369.2000000476837,
+            "mad": 14.199999928474426,
+            "p95": 1369.2000000476837
+          }
+        },
+        {
+          "key": "chart.buildSeries.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.09999990463256836,
+            0.20000004768371582,
+            0.20000004768371582,
+            0.20000004768371582,
+            0.10000002384185791
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0.09999990463256836,
+            "median": 0.20000004768371582,
+            "max": 0.20000004768371582,
+            "mad": 0,
+            "p95": 0.20000004768371582
+          }
+        },
+        {
+          "key": "chart.instance.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.listener.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.listener.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "chart.point.count",
+          "unit": "count",
+          "samples": [
+            100,
+            100,
+            100,
+            100,
+            100
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 100,
+            "median": 100,
+            "max": 100,
+            "mad": 0,
+            "p95": 100
+          }
+        },
+        {
+          "key": "chart.resize.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.series.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "dataset.clear.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.20000004768371582,
+            0.09999990463256836,
+            0.20000004768371582,
+            0.19999992847442627,
+            0.10000002384185791
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0.09999990463256836,
+            "median": 0.19999992847442627,
+            "max": 0.20000004768371582,
+            "mad": 1.1920928955078125e-7,
+            "p95": 0.20000004768371582
+          }
+        },
+        {
+          "key": "dataset.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "heap.cycle1Retained.bytes",
+          "unit": "bytes",
+          "samples": [
+            168751680,
+            168817883,
+            168727397,
+            168752262,
+            168839451
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 168727397,
+            "median": 168752262,
+            "max": 168839451,
+            "mad": 24865,
+            "p95": 168839451
+          }
+        },
+        {
+          "key": "heap.cycle3Retained.bytes",
+          "unit": "bytes",
+          "samples": [
+            471371782,
+            471450515,
+            471542505,
+            471538588,
+            471568011
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 471371782,
+            "median": 471538588,
+            "max": 471568011,
+            "mad": 29423,
+            "p95": 471568011
+          }
+        },
+        {
+          "key": "heap.mainThreadPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            715023274,
+            714719335,
+            712030193,
+            707128224,
+            709842569
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 707128224,
+            "median": 712030193,
+            "max": 715023274,
+            "mad": 2689142,
+            "p95": 715023274
+          }
+        },
+        {
+          "key": "heap.peak.bytes",
+          "unit": "bytes",
+          "samples": [
+            715023274,
+            714719335,
+            712030193,
+            707128224,
+            709842569
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 707128224,
+            "median": 712030193,
+            "max": 715023274,
+            "mad": 2689142,
+            "p95": 715023274
+          }
+        },
+        {
+          "key": "heap.retained.bytes",
+          "unit": "bytes",
+          "samples": [
+            471371782,
+            471450515,
+            471542505,
+            471538588,
+            471568011
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 471371782,
+            "median": 471538588,
+            "max": 471568011,
+            "mad": 29423,
+            "p95": 471568011
+          }
+        },
+        {
+          "key": "heap.totalPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            2323394560,
+            2341732352,
+            2178260992,
+            2332762112,
+            2345832448
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2178260992,
+            "median": 2332762112,
+            "max": 2345832448,
+            "mad": 9367552,
+            "p95": 2345832448
+          }
+        },
+        {
+          "key": "load.resolveParser.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            22.5,
+            17.200000047683716,
+            21.100000023841858,
+            22.299999952316284,
+            14.599999904632568
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 14.599999904632568,
+            "median": 21.100000023841858,
+            "max": 22.5,
+            "mad": 1.399999976158142,
+            "p95": 22.5
+          }
+        },
+        {
+          "key": "load.session.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            19526.600000023842,
+            18890.199999928474,
+            20299.399999976158,
+            19995.100000023842,
+            19834.799999952316
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 18890.199999928474,
+            "median": 19834.799999952316,
+            "max": 20299.399999976158,
+            "mad": 308.1999999284744,
+            "p95": 20299.399999976158
+          }
+        },
+        {
+          "key": "longTask.chart.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2,
+            "median": 2,
+            "max": 2,
+            "mad": 0,
+            "p95": 2
+          }
+        },
+        {
+          "key": "longTask.chart.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            898,
+            1001,
+            966,
+            917,
+            899
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 898,
+            "median": 917,
+            "max": 1001,
+            "mad": 19,
+            "p95": 1001
+          }
+        },
+        {
+          "key": "longTask.chart.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1260,
+            1349,
+            1330,
+            1247,
+            1257
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1247,
+            "median": 1260,
+            "max": 1349,
+            "mad": 13,
+            "p95": 1349
+          }
+        },
+        {
+          "key": "longTask.count",
+          "unit": "count",
+          "samples": [
+            4,
+            4,
+            4,
+            4,
+            4
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 4,
+            "median": 4,
+            "max": 4,
+            "mad": 0,
+            "p95": 4
+          }
+        },
+        {
+          "key": "longTask.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7981,
+            7804,
+            7883,
+            8122,
+            8315
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7804,
+            "median": 7981,
+            "max": 8315,
+            "mad": 141,
+            "p95": 8315
+          }
+        },
+        {
+          "key": "longTask.load.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "longTask.load.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7981,
+            7804,
+            7883,
+            8122,
+            8315
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7804,
+            "median": 7981,
+            "max": 8315,
+            "mad": 141,
+            "p95": 8315
+          }
+        },
+        {
+          "key": "longTask.load.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            7981,
+            7804,
+            7883,
+            8122,
+            8315
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 7804,
+            "median": 7981,
+            "max": 8315,
+            "mad": 141,
+            "p95": 8315
+          }
+        },
+        {
+          "key": "longTask.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            9306,
+            9218,
+            9275,
+            9429,
+            9631
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 9218,
+            "median": 9306,
+            "max": 9631,
+            "mad": 88,
+            "p95": 9631
+          }
+        },
+        {
+          "key": "main.columnConversion.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            5102.5,
+            4960.399999976158,
+            4922,
+            5119,
+            5346.200000047684
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 4922,
+            "median": 5102.5,
+            "max": 5346.200000047684,
+            "mad": 142.10000002384186,
+            "p95": 5346.200000047684
+          }
+        },
+        {
+          "key": "main.commitDataset.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            5102.5,
+            4960.399999976158,
+            4922,
+            5119,
+            5346.200000047684
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 4922,
+            "median": 5102.5,
+            "max": 5346.200000047684,
+            "mad": 142.10000002384186,
+            "p95": 5346.200000047684
+          }
+        },
+        {
+          "key": "main.receiveWorkerResult.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            5122.599902391434,
+            5148.300000071526,
+            5378.499951124191,
+            5399.200146436691,
+            5446.2001953125
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 5122.599902391434,
+            "median": 5378.499951124191,
+            "max": 5446.2001953125,
+            "mad": 67.70024418830872,
+            "p95": 5446.2001953125
+          }
+        },
+        {
+          "key": "metricStore.estimated.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "tree.filter.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.20000004768371582,
+            0.10000002384185791,
+            0,
+            0.10000002384185791,
+            0.10000002384185791
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0.10000002384185791,
+            "max": 0.20000004768371582,
+            "mad": 0,
+            "p95": 0.20000004768371582
+          }
+        },
+        {
+          "key": "tree.flatten.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.5000001192092896,
+            0.2999999523162842,
+            0.19999980926513672,
+            0.20000004768371582,
+            0.30000007152557373
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0.19999980926513672,
+            "median": 0.2999999523162842,
+            "max": 0.5000001192092896,
+            "mad": 0.09999990463256836,
+            "p95": 0.5000001192092896
+          }
+        },
+        {
+          "key": "worker.active.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "worker.buildTree.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            2240.2000000476837,
+            2375,
+            2424.5,
+            2386.5,
+            2511.2999999523163
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 2240.2000000476837,
+            "median": 2386.5,
+            "max": 2511.2999999523163,
+            "mad": 38,
+            "p95": 2511.2999999523163
+          }
+        },
+        {
+          "key": "worker.numericBuffer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.parseRows.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            6163.199999928474,
+            5433.600000023842,
+            6570.099999904633,
+            6080.600000023842,
+            5573
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 5433.600000023842,
+            "median": 6080.600000023842,
+            "max": 6570.099999904633,
+            "mad": 489.4999998807907,
+            "p95": 6570.099999904633
+          }
+        },
+        {
+          "key": "worker.prepareTransfer.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.10000002384185791,
+            0,
+            0,
+            0.10000002384185791,
+            0.10000002384185791
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0.10000002384185791,
+            "max": 0.10000002384185791,
+            "mad": 0,
+            "p95": 0.10000002384185791
+          }
+        },
+        {
+          "key": "worker.readHeader.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            826,
+            904.6999999284744,
+            933.7999999523163,
+            937.1000000238419,
+            899.6000000238419
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 826,
+            "median": 904.6999999284744,
+            "max": 937.1000000238419,
+            "mad": 29.100000023841858,
+            "p95": 937.1000000238419
+          }
+        },
+        {
+          "key": "worker.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.transfer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 5,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "R9",
+      "name": "PNG export",
+      "warmupRuns": 1,
+      "measuredRuns": 10,
+      "metrics": [
+        {
+          "key": "chart.afterPlot.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1444.5999999046326,
+            1471.3000000715256,
+            1513.8999999761581,
+            1438.3000000715256,
+            1431.1999999284744,
+            1426.9000000953674,
+            1516.7999999523163,
+            1423.6000000238419,
+            1412,
+            1270.1999999284744
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1270.1999999284744,
+            "median": 1434.75,
+            "max": 1516.7999999523163,
+            "mad": 16.94999998807907,
+            "p95": 1516.7999999523163
+          }
+        },
+        {
+          "key": "chart.buildSeries.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0.2999999523162842,
+            0.30000007152557373,
+            0.2999999523162842,
+            0.20000004768371582,
+            0.19999992847442627,
+            0.20000004768371582,
+            0.19999992847442627,
+            0.20000004768371582,
+            0.2999999523162842,
+            0.19999992847442627
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0.19999992847442627,
+            "median": 0.20000004768371582,
+            "max": 0.30000007152557373,
+            "mad": 1.1920928955078125e-7,
+            "p95": 0.30000007152557373
+          }
+        },
+        {
+          "key": "chart.export.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            2055.7999999523163,
+            2028.2000000476837,
+            2169.2999999523163,
+            2297.5,
+            2027.5999999046326,
+            2148,
+            2049,
+            1693.3000000715256,
+            1897.6999999284744,
+            1795.8000000715256
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1693.3000000715256,
+            "median": 2038.6000000238419,
+            "max": 2297.5,
+            "mad": 120.04999995231628,
+            "p95": 2297.5
+          }
+        },
+        {
+          "key": "chart.export.total.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            2097.9017519997433,
+            2050.3686689999886,
+            2192.0318200001493,
+            2317.2400439996272,
+            2068.9946210002527,
+            2170.65731099993,
+            2090.3229290000163,
+            1729.7321910001338,
+            1918.7689370000735,
+            1838.0902439998463
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1729.7321910001338,
+            "median": 2079.6587750001345,
+            "max": 2317.2400439996272,
+            "mad": 101.68579049990512,
+            "p95": 2317.2400439996272
+          }
+        },
+        {
+          "key": "chart.instance.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.listener.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.listener.remaining.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.point.count",
+          "unit": "count",
+          "samples": [
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100,
+            100
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 100,
+            "median": 100,
+            "max": 100,
+            "mad": 0,
+            "p95": 100
+          }
+        },
+        {
+          "key": "chart.resize.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "chart.series.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "dataset.remaining.count",
+          "unit": "count",
+          "samples": [
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1,
+            1
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1,
+            "median": 1,
+            "max": 1,
+            "mad": 0,
+            "p95": 1
+          }
+        },
+        {
+          "key": "heap.mainThreadPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            196515952,
+            424066210,
+            426862201,
+            424126610,
+            202373828,
+            400568050,
+            202852698,
+            201028616,
+            198339649,
+            194605187
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 194605187,
+            "median": 202613263,
+            "max": 426862201,
+            "mad": 7052693.5,
+            "p95": 426862201
+          }
+        },
+        {
+          "key": "heap.peak.bytes",
+          "unit": "bytes",
+          "samples": [
+            196515952,
+            424066210,
+            426862201,
+            424126610,
+            202373828,
+            400568050,
+            202852698,
+            201028616,
+            198339649,
+            194605187
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 194605187,
+            "median": 202613263,
+            "max": 426862201,
+            "mad": 7052693.5,
+            "p95": 426862201
+          }
+        },
+        {
+          "key": "heap.totalPeak.bytes",
+          "unit": "bytes",
+          "samples": [
+            1815814144,
+            1929695232,
+            1992376320,
+            1945579520,
+            1858265088,
+            1928003584,
+            1800011776,
+            1795915776,
+            1862766592,
+            1864609792
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1795915776,
+            "median": 1863688192,
+            "max": 1992376320,
+            "mad": 63995904,
+            "p95": 1992376320
+          }
+        },
+        {
+          "key": "longTask.chart.count",
+          "unit": "count",
+          "samples": [
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 2,
+            "median": 2,
+            "max": 2,
+            "mad": 0,
+            "p95": 2
+          }
+        },
+        {
+          "key": "longTask.chart.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            812,
+            935,
+            966,
+            877,
+            756,
+            802,
+            790,
+            783,
+            743,
+            649
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 649,
+            "median": 796,
+            "max": 966,
+            "mad": 46.5,
+            "p95": 966
+          }
+        },
+        {
+          "key": "longTask.chart.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1418,
+            1447,
+            1486,
+            1413,
+            1402,
+            1400,
+            1488,
+            1392,
+            1375,
+            1241
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1241,
+            "median": 1407.5,
+            "max": 1488,
+            "mad": 24,
+            "p95": 1488
+          }
+        },
+        {
+          "key": "longTask.count",
+          "unit": "count",
+          "samples": [
+            4,
+            4,
+            4,
+            5,
+            4,
+            4,
+            4,
+            4,
+            4,
+            4
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 4,
+            "median": 4,
+            "max": 5,
+            "mad": 0,
+            "p95": 5
+          }
+        },
+        {
+          "key": "longTask.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            1327,
+            1035,
+            1229,
+            1357,
+            1311,
+            1208,
+            1333,
+            1039,
+            1242,
+            1175
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 1035,
+            "median": 1235.5,
+            "max": 1357,
+            "mad": 83.5,
+            "p95": 1357
+          }
+        },
+        {
+          "key": "longTask.load.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.load.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.load.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "longTask.totalDurationMs",
+          "unit": "milliseconds",
+          "samples": [
+            3021,
+            2743,
+            2987,
+            3136,
+            2993,
+            2892,
+            3094,
+            2656,
+            2861,
+            2668
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 2656,
+            "median": 2939.5,
+            "max": 3136,
+            "mad": 118,
+            "p95": 3136
+          }
+        },
+        {
+          "key": "main.columnConversion.durationMs",
+          "unit": "milliseconds",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "metricStore.estimated.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.active.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.numericBuffer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.remaining.count",
+          "unit": "count",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        },
+        {
+          "key": "worker.transfer.bytes",
+          "unit": "bytes",
+          "samples": [
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0
+          ],
+          "statistics": {
+            "count": 10,
+            "min": 0,
+            "median": 0,
+            "max": 0,
+            "mad": 0,
+            "p95": 0
+          }
+        }
+      ]
+    }
+  ],
+  "typeHoleAudit": {
+    "generatedAt": "2026-08-30T22:49:53.228Z",
+    "mode": "audit",
+    "scannedFileCount": 65,
+    "findingCount": 14,
+    "counts": [
+      {
+        "rule": "any-keyword",
+        "count": 0
+      },
+      {
+        "rule": "unknown-keyword",
+        "count": 8
+      },
+      {
+        "rule": "as-any",
+        "count": 0
+      },
+      {
+        "rule": "as-unknown",
+        "count": 2
+      },
+      {
+        "rule": "double-assertion",
+        "count": 2
+      },
+      {
+        "rule": "bare-ambient-module",
+        "count": 1
+      },
+      {
+        "rule": "ts-ignore",
+        "count": 0
+      },
+      {
+        "rule": "ts-expect-error",
+        "count": 1
+      }
+    ],
+    "findings": [
+      {
+        "rule": "unknown-keyword",
+        "file": "src/chartLayout.ts",
+        "line": 4,
+        "column": 11,
+        "excerpt": "range?: unknown[];"
+      },
+      {
+        "rule": "unknown-keyword",
+        "file": "src/chartLayout.ts",
+        "line": 5,
+        "column": 15,
+        "excerpt": "autorange?: unknown;"
+      },
+      {
+        "rule": "unknown-keyword",
+        "file": "src/chartLayout.ts",
+        "line": 42,
+        "column": 28,
+        "excerpt": "relayout: Record<string, unknown>,"
+      },
+      {
+        "rule": "unknown-keyword",
+        "file": "src/chartLayout.ts",
+        "line": 50,
+        "column": 79,
+        "excerpt": "const setAxisRangeValue = (axisKey: \"xaxis\" | \"yaxis\", index: 0 | 1, value: unknown) => {"
+      },
+      {
+        "rule": "double-assertion",
+        "file": "src/chartSeries.ts",
+        "line": 47,
+        "column": 12,
+        "excerpt": "y: metricColumns[leaf.field_index] as unknown as PlotData[\"y\"],"
+      },
+      {
+        "rule": "as-unknown",
+        "file": "src/chartSeries.ts",
+        "line": 47,
+        "column": 47,
+        "excerpt": "y: metricColumns[leaf.field_index] as unknown as PlotData[\"y\"],"
+      },
+      {
+        "rule": "unknown-keyword",
+        "file": "src/chartSeries.ts",
+        "line": 47,
+        "column": 47,
+        "excerpt": "y: metricColumns[leaf.field_index] as unknown as PlotData[\"y\"],"
+      },
+      {
+        "rule": "double-assertion",
+        "file": "src/chartSeries.ts",
+        "line": 58,
+        "column": 10,
+        "excerpt": "y: metricColumns[node.field_index] as unknown as PlotData[\"y\"],"
+      },
+      {
+        "rule": "as-unknown",
+        "file": "src/chartSeries.ts",
+        "line": 58,
+        "column": 45,
+        "excerpt": "y: metricColumns[node.field_index] as unknown as PlotData[\"y\"],"
+      },
+      {
+        "rule": "unknown-keyword",
+        "file": "src/chartSeries.ts",
+        "line": 58,
+        "column": 45,
+        "excerpt": "y: metricColumns[node.field_index] as unknown as PlotData[\"y\"],"
+      },
+      {
+        "rule": "unknown-keyword",
+        "file": "src/parsers/esxtopParser.worker.ts",
+        "line": 9,
+        "column": 29,
+        "excerpt": "const emitProgress = (data: unknown) => {"
+      },
+      {
+        "rule": "ts-expect-error",
+        "file": "src/PerformanceChart.tsx",
+        "line": 235,
+        "column": 20,
+        "excerpt": "/* @ts-expect-error d.visible */"
+      },
+      {
+        "rule": "unknown-keyword",
+        "file": "src/PerformanceChart.tsx",
+        "line": 247,
+        "column": 39,
+        "excerpt": "event as Record<string, unknown>,"
+      },
+      {
+        "rule": "bare-ambient-module",
+        "file": "src/plotly.js-dist-min.d.ts",
+        "line": 1,
+        "column": 1,
+        "excerpt": "declare module \"plotly.js-dist-min\";"
+      }
+    ]
+  }
+}

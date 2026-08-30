@@ -1,0 +1,39 @@
+name: react-esxtop-viewer
+
+x-workspace-service: &workspace-service
+  image: react-esxtop-viewer-dev:node-24.4.1
+  build:
+    context: .
+    target: dev-test
+  init: true
+  working_dir: /workspace
+  environment:
+    PLAYWRIGHT_BROWSERS_PATH: /ms-playwright
+    TZ: Etc/UTC
+  volumes:
+    # The large real CSV is excluded from the image and reaches the container through this bind.
+    - type: bind
+      source: .
+      target: /workspace
+    - type: volume
+      source: node_modules
+      target: /workspace/node_modules
+    - type: volume
+      source: yarn_cache
+      target: /home/node/.cache/yarn
+  shm_size: 2gb
+
+services:
+  workspace:
+    <<: *workspace-service
+    command: ["sleep", "infinity"]
+
+  dev:
+    <<: *workspace-service
+    command: ["yarn", "dev", "--host", "0.0.0.0", "--port", "5173"]
+    ports:
+      - "127.0.0.1:5173:5173"
+
+volumes:
+  node_modules:
+  yarn_cache:

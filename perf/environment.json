@@ -1,0 +1,12 @@
+{
+  "profile": "reference-chromium",
+  "os": "Debian GNU/Linux 12 (bookworm)",
+  "cpu": "Intel(R) Xeon(R) Gold 6140 CPU @ 2.30GHz",
+  "logicalCpuCount": 8,
+  "memoryBytes": 12884901888,
+  "sharedMemoryBytes": 2147483648,
+  "nodeVersion": "v24.4.1",
+  "chromiumVersion": "151.0.7922.34",
+  "headless": true,
+  "launchArgs": ["--enable-precise-memory-info"]
+}

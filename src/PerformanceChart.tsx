@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useState, memo } from "react";
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, memo } from "react";
 import Plotly from "plotly.js-dist-min";
 import createPlotlyComponentModule from "react-plotly.js/factory.js";
 import { Layout, Data } from "plotly.js";
@@ -16,6 +16,13 @@ import {
 } from "./chartSeries";
 import type { LegendSetting } from "./chartSeries";
 import { applyRelayoutToChartLayout, createBaseChartLayout, mergeChartLayout } from "./chartLayout";
+import {
+  activePerfDatasetId,
+  activePerfSessionId,
+  perfCollector,
+  recordPerfDuration,
+} from "./perf/collector";
+import { exportChartImage } from "./chartExport";
 
 const createPlotlyComponent =
   (
@@ -37,7 +44,7 @@ type Props = {
 };
 
 export interface PerformanceChartHandle {
-  exportToImage: () => void;
+  exportToImage: () => Promise<void>;
 }
 
 const chartDivId = "plotlyChart";
@@ -53,50 +60,91 @@ const PerformanceChart = memo(
       onRenderMeasured,
     } = props;
     const hasNoData = node.field_index == -1 && !node.children.some((n) => n.field_index != -1);
+    const chartStartedAtMs = useRef(performance.now());
+    const activeRenderToken = useRef<number | undefined>(renderMeasurementToken);
+    const measuredAfterPlotToken = useRef<number | undefined>();
+    if (activeRenderToken.current !== renderMeasurementToken) {
+      activeRenderToken.current = renderMeasurementToken;
+      chartStartedAtMs.current = performance.now();
+    }
     useImperativeHandle(ref, () => ({
-      exportToImage() {
+      async exportToImage() {
         if (hasNoData) return;
-        Plotly.toImage(chartDivId, {
-          format: "png",
-          width: null,
-          height: null,
-        }).then(async (dataUrl: string) => {
-          fetch(dataUrl)
-            .then((res) => res.blob())
-            .then(async (blob) => {
+        const exportStartedAtMs = performance.now();
+        try {
+          await exportChartImage({
+            render: () =>
+              Plotly.toImage(chartDivId, {
+                format: "png",
+                width: null,
+                height: null,
+              }),
+            loadBlob: async (dataUrl) => fetch(dataUrl).then((response) => response.blob()),
+            persist: async (blob) => {
               if (isTauri()) {
                 const path = await save({ defaultPath: "export.png" });
                 if (path) {
                   const arrayBuffer = await blob.arrayBuffer();
                   await writeFile(path, new Blob([arrayBuffer]).stream());
                 }
-              } else {
-                const link = document.createElement("a");
-                link.download = "export.png";
-                link.href = URL.createObjectURL(blob);
-                link.click();
-                URL.revokeObjectURL(link.href);
+                return;
               }
-            });
-        });
+
+              const link = document.createElement("a");
+              link.download = "export.png";
+              link.href = URL.createObjectURL(blob);
+              link.click();
+              URL.revokeObjectURL(link.href);
+            },
+          });
+          recordPerfDuration("chart.export", exportStartedAtMs, {
+            sessionId: activePerfSessionId(),
+            datasetId: activePerfDatasetId(),
+          });
+          perfCollector.checkpoint({
+            checkpoint: "chart.export",
+            sessionId: activePerfSessionId(),
+            datasetId: activePerfDatasetId(),
+          });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Chart export failed";
+          perfCollector.recordError(message);
+          console.error("Chart export failed:", error);
+          throw error;
+        }
       },
     }));
 
     useEffect(() => {
       Plotly.Plots.resize(chartDivId);
+      perfCollector.chartResized();
     }, [splitPosition]);
 
     useEffect(() => {
+      perfCollector.chartInstanceMounted();
+      perfCollector.chartListenerAdded();
       return () => {
         const chartElement = document.getElementById(chartDivId);
         if (chartElement) {
           Plotly.purge(chartElement);
         }
+        perfCollector.chartListenerRemoved();
+        perfCollector.chartInstanceUnmounted();
       };
     }, []);
 
     const title = useMemo(() => buildChartTitle(node, metricField), [node, metricField]);
-    const baseSeries = useMemo(() => buildBaseSeries(node, metricColumns), [node, metricColumns]);
+    const baseSeries = useMemo(() => {
+      const startedAtMs = performance.now();
+      chartStartedAtMs.current = startedAtMs;
+      const series = buildBaseSeries(node, metricColumns);
+      recordPerfDuration("chart.buildSeries", startedAtMs, {
+        sessionId: activePerfSessionId(),
+        datasetId: activePerfDatasetId(),
+        seriesCount: series.length,
+      });
+      return series;
+    }, [node, metricColumns]);
     const defaultLegendSettings = useMemo(() => buildLegendSettings(baseSeries), [baseSeries]);
     const [legendSettings, setLegendSettings] = useState<LegendSetting[]>(defaultLegendSettings);
     const baseLayout = useMemo(() => createBaseChartLayout(title), [title]);
@@ -158,6 +206,27 @@ const PerformanceChart = memo(
         layout={layout}
         config={{ responsive: true, modeBarButtonsToRemove: ["toImage"] }}
         useResizeHandler
+        onAfterPlot={() => {
+          if (
+            renderMeasurementToken === undefined ||
+            measuredAfterPlotToken.current === renderMeasurementToken
+          ) {
+            return;
+          }
+          measuredAfterPlotToken.current = renderMeasurementToken;
+          recordPerfDuration("chart.afterPlot", chartStartedAtMs.current, {
+            sessionId: activePerfSessionId(),
+            datasetId: activePerfDatasetId(),
+            seriesCount: selectedData.length,
+            pointCount,
+          });
+          perfCollector.checkpoint({
+            checkpoint: "chart.afterPlot",
+            sessionId: activePerfSessionId(),
+            datasetId: activePerfDatasetId(),
+          });
+          perfCollector.endScope("chart", activePerfSessionId());
+        }}
         onUpdate={(f) => {
           const nextLegendSettings =
             f.data?.map((d) => {

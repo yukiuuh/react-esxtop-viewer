@@ -16,7 +16,7 @@ export default defineConfig({
     cssMinify: false,
   },
   test: {
-    include: ["src/**/*.test.ts"],
+    include: ["src/**/*.test.ts", "perf/**/*.test.ts", "scripts/**/*.test.ts"],
   },
   // アプリケーションコード内で参照できるように環境変数を定義
   define: {

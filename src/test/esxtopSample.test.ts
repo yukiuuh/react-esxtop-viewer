@@ -4,7 +4,7 @@ import { describe, expect, test } from "vite-plus/test";
 import { computeEsxtopFieldTree } from "../esxtop";
 import { parseCsvHeaderLine } from "../parsers/csvFormat";
 
-const samplePath = resolve(__dirname, "esxtop_sample.csv");
+const samplePath = resolve(__dirname, "../../testdata/real/esxtop_sample.csv");
 const sampleHeader = readFileSync(samplePath, "utf-8").split("\n")[0] || "";
 
 describe("esxtop sample fixture", () => {
