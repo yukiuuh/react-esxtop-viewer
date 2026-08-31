@@ -9,6 +9,10 @@ import {
   REPRESENTATIVE_CATEGORIES,
 } from "../scripts/lib/real-data-fingerprint";
 
+const SMALL_ESXTOP_CSV = Buffer.from(
+  ['"Timestamp","\\Host\\CPU\\Usage(%)"', '"01/01/2024 00:00:00","1"', ""].join("\n"),
+);
+
 test.describe("real esxtop fixture", () => {
   let actualFingerprint: RealDataFingerprint;
   let expectedFingerprint: RealDataFingerprint;
@@ -35,6 +39,51 @@ test.describe("real esxtop fixture", () => {
     expect(fields[1]).toContain("\\esxtop-host.local\\");
     expect(serialized).not.toMatch(/\\[^\\]+\.lab\\/);
     expect(serialized).not.toMatch(/\b[A-Za-z][A-Za-z0-9_-]*\.\d{4,}\b/);
+  });
+
+  test("keeps same-name files as independently identified browser datasets", async ({ page }) => {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => Boolean(window.__ESXTOP_PERF_DRIVER__));
+
+    await page.getByTestId("file-input").setInputFiles([
+      { name: "same-name.csv", mimeType: "text/csv", buffer: SMALL_ESXTOP_CSV },
+      { name: "same-name.csv", mimeType: "text/csv", buffer: SMALL_ESXTOP_CSV },
+    ]);
+    await page.waitForFunction(
+      () =>
+        window.__ESXTOP_PERF__?.snapshot().diagnostics.activeWorkerCount === 0 &&
+        window.__ESXTOP_PERF_DRIVER__?.datasets().length === 2,
+    );
+
+    const datasets = await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.datasets() ?? []);
+    expect(datasets.map(({ fileName }) => fileName)).toEqual(["same-name.csv", "same-name.csv"]);
+    expect(new Set(datasets.map(({ id }) => id)).size).toBe(2);
+
+    const datasetRows = page.locator('[data-testid="metric-row"][data-selectable="false"]');
+    await expect(datasetRows).toHaveCount(2);
+    const rowIds = await datasetRows.evaluateAll((rows) =>
+      rows.map((row) => row.getAttribute("data-row-id")),
+    );
+    expect(new Set(rowIds).size).toBe(2);
+  });
+
+  test("commits one filter update after a search input settles", async ({ page }) => {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => Boolean(window.__ESXTOP_PERF__));
+    const filterSampleCount = () =>
+      page.evaluate(
+        () =>
+          window.__ESXTOP_PERF__
+            ?.snapshot()
+            .durations.filter(({ phase }) => phase === "tree.filter").length ?? 0,
+      );
+    const initialCount = await filterSampleCount();
+
+    await page.getByTestId("metric-filter").fill("Cpu");
+    await expect.poll(filterSampleCount).toBe(initialCount + 1);
+    await page.waitForTimeout(750);
+
+    expect(await filterSampleCount()).toBe(initialCount + 1);
   });
 
   test("matches the fingerprint after a complete application parse", async ({ page }) => {

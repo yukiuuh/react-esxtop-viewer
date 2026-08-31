@@ -1,4 +1,5 @@
 import type { Data, Datum, PlotData } from "plotly.js";
+import { chartableChildNodes, isChartableNode } from "./TreeNode";
 import type { TreeNode } from "./TreeNode";
 import type { MetricColumn } from "./models/dataset";
 
@@ -56,22 +57,24 @@ export const buildBaseSeries = (
   node: TreeNode,
   metricColumns: readonly MetricColumn[],
 ): ScatterGlSeries[] => {
+  if (!isChartableNode(node)) {
+    return [];
+  }
+
   const x = toPlotlyColumn(metricColumns[0]);
 
   if (node.field_index < 0) {
-    return node.children
-      .filter((child) => child.children.length === 0 && child.field_index > 0)
-      .map(
-        (leaf) =>
-          ({
-            type: "scattergl",
-            x,
-            y: toPlotlyColumn(metricColumns[leaf.field_index]),
-            name: leaf.id,
-            marker: { symbol: "circle", opacity: 1, size: 5 },
-            mode: "lines+markers",
-          }) satisfies ScatterGlSeries,
-      );
+    return chartableChildNodes(node).map(
+      (leaf) =>
+        ({
+          type: "scattergl",
+          x,
+          y: toPlotlyColumn(metricColumns[leaf.field_index]),
+          name: leaf.id,
+          marker: { symbol: "circle", opacity: 1, size: 5 },
+          mode: "lines+markers",
+        }) satisfies ScatterGlSeries,
+    );
   }
 
   return [
@@ -87,11 +90,7 @@ export const buildBaseSeries = (
 
 export const buildSeriesListSignature = (node: TreeNode): string => {
   if (node.field_index < 0) {
-    return JSON.stringify(
-      node.children
-        .filter((child) => child.children.length === 0 && child.field_index > 0)
-        .map((leaf) => leaf.id),
-    );
+    return JSON.stringify(chartableChildNodes(node).map((leaf) => leaf.id));
   }
 
   return JSON.stringify([""]);

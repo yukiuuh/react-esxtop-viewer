@@ -1,9 +1,11 @@
+import { chartableChildNodes, isChartableLeafNode, isChartableNode } from "../TreeNode";
 import type { TreeNode } from "../TreeNode";
-import type { Dataset, MetricColumn } from "../models/dataset";
+import type { Dataset, DatasetId, MetricColumn } from "../models/dataset";
 
 export type PerfMetricSelectionKind = "leaf" | "group";
 
 export interface PerfDriverDatasetSummary {
+  readonly id: DatasetId;
   readonly fileName: string;
   readonly rowCount: number;
   readonly fieldCount: number;
@@ -45,18 +47,20 @@ declare global {
   }
 }
 
-const directChartLeaves = (node: TreeNode): readonly TreeNode[] =>
-  node.children.filter((child) => child.children.length === 0 && child.field_index > 0);
-
 export const findPerfMetricNode = (
   root: TreeNode,
   kind: PerfMetricSelectionKind,
 ): TreeNode | null => {
-  if (kind === "leaf" && root.field_index > 0 && root.children.length === 0) {
+  if (kind === "leaf" && isChartableLeafNode(root)) {
     return root;
   }
 
-  if (kind === "group" && root.field_index < 0 && directChartLeaves(root).length > 1) {
+  if (
+    kind === "group" &&
+    root.field_index < 0 &&
+    isChartableNode(root) &&
+    chartableChildNodes(root).length > 1
+  ) {
     return root;
   }
 

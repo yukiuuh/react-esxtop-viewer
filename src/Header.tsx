@@ -1,26 +1,24 @@
 import { ClarityIcons, lineChartIcon } from "@cds/core/icon";
 import { CdsIcon } from "@cds/react/icon";
-import { ChangeEvent, useEffect, useState } from "react";
+import { ChangeEvent, useCallback, useEffect, useState } from "react";
+import { scheduleFilterKeywordChange } from "./filterDebounce";
 
 type Props = {
   onFilterKeywordChange?: (keyword: string) => void;
   appVersion?: string;
 };
 
-const INPUT_DELAY_MSEC = 500;
 ClarityIcons.addIcons(lineChartIcon);
 const Header: React.FC<Props> = (props) => {
   const [inputValue, setInputValue] = useState("");
-  const _onFilterKeywordChange = (e: ChangeEvent<HTMLInputElement>) => {
+  const onInputValueChange = useCallback((e: ChangeEvent<HTMLInputElement>) => {
     setInputValue(e.target.value);
-  };
+  }, []);
+  const onFilterKeywordChange = props.onFilterKeywordChange;
 
   useEffect(() => {
-    const timer = setTimeout(() => {
-      props.onFilterKeywordChange?.(inputValue);
-    }, INPUT_DELAY_MSEC);
-    return () => clearTimeout(timer);
-  }, [inputValue, props]);
+    return scheduleFilterKeywordChange(inputValue, onFilterKeywordChange);
+  }, [inputValue, onFilterKeywordChange]);
 
   return (
     <header className="header header-6">
@@ -42,7 +40,7 @@ const Header: React.FC<Props> = (props) => {
             data-testid="metric-filter"
             type="text"
             value={inputValue}
-            onChange={_onFilterKeywordChange}
+            onChange={onInputValueChange}
             placeholder="Filtering..."
           />
         </label>

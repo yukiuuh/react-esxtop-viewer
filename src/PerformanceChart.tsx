@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, 
 import Plotly from "plotly.js-dist-min";
 import createPlotlyComponentModule from "react-plotly.js/factory.js";
 import type { TreeNode } from "./TreeNode";
+import { isChartableNode } from "./TreeNode";
 import type { MetricColumn } from "./models/dataset";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
@@ -69,7 +70,7 @@ const PerformanceChart = memo(
       renderMeasurementToken,
       onRenderMeasured,
     } = props;
-    const hasNoData = node.field_index == -1 && !node.children.some((n) => n.field_index != -1);
+    const hasNoData = !isChartableNode(node);
     const chartStartedAtMs = useRef(performance.now());
     const activeRenderToken = useRef<number | undefined>(renderMeasurementToken);
     const measuredAfterPlotToken = useRef<number | undefined>();

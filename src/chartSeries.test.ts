@@ -64,6 +64,60 @@ describe("chartSeries helpers", () => {
     expect(Number.isNaN(readySeries?.[1] ?? 0)).toBe(true);
   });
 
+  test("buildBaseSeries rejects the same non-chartable containers as the tree", () => {
+    const nestedContainer: TreeNode = {
+      id: "Host",
+      field_index: -1,
+      path: "Host",
+      children: [
+        {
+          id: "CPU",
+          field_index: -1,
+          path: "Host > CPU",
+          children: [
+            {
+              id: "Usage",
+              field_index: 1,
+              path: "Host > CPU > Usage",
+              children: [],
+            },
+          ],
+        },
+      ],
+    };
+
+    expect(buildBaseSeries(nestedContainer, buildMetricColumnStore([["t1", 1]]).columns)).toEqual(
+      [],
+    );
+  });
+
+  test("buildBaseSeries preserves a metric that is also a tree branch", () => {
+    const metricBranch: TreeNode = {
+      id: "Metric",
+      field_index: 1,
+      path: "Host > Metric",
+      children: [
+        {
+          id: "Nested",
+          field_index: -1,
+          path: "Host > Metric > Nested",
+          children: [],
+        },
+      ],
+    };
+
+    const series = buildBaseSeries(
+      metricBranch,
+      buildMetricColumnStore([
+        ["t1", "10"],
+        ["t2", "20"],
+      ]).columns,
+    );
+
+    expect(series).toHaveLength(1);
+    expect(Array.from(series[0]?.y as Float64Array)).toEqual([10, 20]);
+  });
+
   test("buildMetricColumnStore transposes row-major metric data", () => {
     const store = buildMetricColumnStore([
       ["t1", "1", "2"],

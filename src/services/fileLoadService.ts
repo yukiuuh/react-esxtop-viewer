@@ -1,5 +1,5 @@
 import { FileLoadMetric, FileLoadStepMetric } from "../devPerf";
-import { Dataset, MetricColumn } from "../models/dataset";
+import { createDatasetSource, Dataset, DatasetSource, MetricColumn } from "../models/dataset";
 import { esxtopParser } from "../parsers/esxtopParser";
 import { FileParser, toDataset } from "../parsers/types";
 import { activePerfSessionId, recordPerfDuration } from "../perf/collector";
@@ -66,6 +66,7 @@ const createParseProgressTracker = (
 
 const loadFile = async (
   file: File,
+  source: DatasetSource,
   parsers: FileParser[],
   onProgress?: (event: LoadProgressEvent) => void,
 ): Promise<{ dataset: Dataset; metric: FileLoadMetric }> => {
@@ -107,9 +108,10 @@ const loadFile = async (
     });
 
     const commitStartedAtMs = performance.now();
-    const dataset = toDataset(file, parser, parsed);
+    const dataset = toDataset(source, parser, parsed);
     recordPerfDuration("main.commitDataset", commitStartedAtMs, {
       sessionId,
+      datasetId: source.id,
       fileName: file.name,
       fileSizeBytes: file.size,
       rowCount: dataset.metricStore.rowCount,
@@ -150,7 +152,9 @@ export const loadFiles = async (
 ): Promise<LoadFilesResult> => {
   const parsers = options.parsers ?? availableParsers;
   const results = await Promise.all(
-    files.map((file) => loadFile(file, parsers, options.onProgress)),
+    files.map((file, selectionOrdinal) =>
+      loadFile(file, createDatasetSource(file, selectionOrdinal), parsers, options.onProgress),
+    ),
   );
 
   return {

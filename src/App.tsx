@@ -1,120 +1,30 @@
-import { ControlStatus } from "@cds/core/forms";
 import "@cds/core/global.css"; // pre-minified version breaks
 import "@cds/core/icon/register.js";
 import "@cds/core/internal-components/split-handle/register.js";
 import "@cds/core/styles/theme.dark.css"; // pre-minified version breaks
 import { CdsButton } from "@cds/react/button";
 import { CdsDivider } from "@cds/react/divider";
-import React, { useEffect, useMemo, useReducer, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
 import "./App.css";
+import { appReducer, initialState } from "./appState";
 import FileLoader from "./FileLoader";
 import Header from "./Header";
 import { useFileLoadSession } from "./hooks/useFileLoadSession";
 import { useMetricViewPerf } from "./hooks/useMetricViewPerf";
 import LoadingOverlay from "./LoadingOverlay";
+import {
+  createMetricSelection,
+  datasetBrowserResetKey,
+  resolveMetricSelection,
+} from "./metricSelection";
 import MultiFileMetricBrowser, { MultiFileMetricBrowserHandle } from "./MultiFileMetricBrowser";
-import { Dataset } from "./models/dataset";
 import PerformanceChart, { PerformanceChartHandle } from "./PerformanceChart";
 import { activePerfSessionId, perfCollector, recordPerfDuration } from "./perf/collector";
 import { findPerfMetricNode, verifyParsedDataset } from "./perf/driver";
 import { buildSeriesListSignature } from "./chartSeries";
 import { getDatasetMetricColumns, getDatasetMetricFields } from "./services/fileLoadService";
 import SplitPane from "./SplitPane";
-import { filterTree, TreeNode } from "./TreeNode";
-
-type AppState = {
-  datasets: Dataset[];
-  selectedDatasetIndex: number;
-  selectedNode: TreeNode | null;
-  loading: boolean;
-  fileStatus: ControlStatus;
-  filterKeyword: string;
-  splitPosition: number;
-  loadingMessage: string;
-  renderMeasurementToken: number;
-};
-
-type AppAction =
-  | { type: "set-filter-keyword"; filterKeyword: string }
-  | { type: "set-split-position"; splitPosition: number }
-  | { type: "set-loading-message"; loadingMessage: string }
-  | { type: "start-loading" }
-  | { type: "load-succeeded"; datasets: Dataset[] }
-  | { type: "load-failed" }
-  | { type: "clear-files" }
-  | {
-      type: "select-node";
-      node: TreeNode;
-      selectedDatasetIndex: number;
-      renderMeasurementToken: number;
-    };
-
-const initialState: AppState = {
-  datasets: [],
-  selectedDatasetIndex: 0,
-  selectedNode: null,
-  loading: false,
-  fileStatus: "neutral",
-  filterKeyword: "",
-  splitPosition: 20,
-  loadingMessage: "",
-  renderMeasurementToken: 0,
-};
-
-const appReducer = (state: AppState, action: AppAction): AppState => {
-  switch (action.type) {
-    case "set-filter-keyword":
-      return { ...state, filterKeyword: action.filterKeyword };
-    case "set-split-position":
-      return { ...state, splitPosition: action.splitPosition };
-    case "set-loading-message":
-      return { ...state, loadingMessage: action.loadingMessage };
-    case "start-loading":
-      return {
-        ...state,
-        datasets: [],
-        selectedDatasetIndex: 0,
-        selectedNode: null,
-        loading: true,
-        fileStatus: "neutral",
-        loadingMessage: "",
-      };
-    case "load-succeeded":
-      return {
-        ...state,
-        datasets: action.datasets,
-        loading: false,
-        fileStatus: "success",
-        loadingMessage: "",
-      };
-    case "load-failed":
-      return {
-        ...state,
-        loading: false,
-        fileStatus: "error",
-        loadingMessage: "",
-      };
-    case "clear-files":
-      return {
-        ...state,
-        datasets: [],
-        selectedDatasetIndex: 0,
-        selectedNode: null,
-        loading: false,
-        fileStatus: "neutral",
-        loadingMessage: "",
-      };
-    case "select-node":
-      return {
-        ...state,
-        selectedNode: action.node,
-        selectedDatasetIndex: action.selectedDatasetIndex,
-        renderMeasurementToken: action.renderMeasurementToken,
-      };
-    default:
-      return state;
-  }
-};
+import { filterTree, isChartableNode } from "./TreeNode";
 
 const App: React.FC = () => {
   const [state, dispatch] = useReducer(appReducer, initialState);
@@ -123,14 +33,23 @@ const App: React.FC = () => {
   const metricBrowserRef = useRef<MultiFileMetricBrowserHandle>(null);
   const metricViewPerf = useMetricViewPerf();
   const handleFileChange = useFileLoadSession(dispatch, () => metricViewPerf.reset());
+  const handleFilterKeywordChange = useCallback((filterKeyword: string) => {
+    dispatch({ type: "set-filter-keyword", filterKeyword });
+  }, []);
 
+  const resolvedSelection = useMemo(
+    () => resolveMetricSelection(state.datasets, state.selection),
+    [state.datasets, state.selection],
+  );
+  const selectedDataset = resolvedSelection?.dataset;
+  const selectedNode = resolvedSelection?.node ?? null;
   const currentMetricField = useMemo(
-    () => getDatasetMetricFields(state.datasets[state.selectedDatasetIndex]),
-    [state.datasets, state.selectedDatasetIndex],
+    () => getDatasetMetricFields(selectedDataset),
+    [selectedDataset],
   );
   const currentMetricColumns = useMemo(
-    () => getDatasetMetricColumns(state.datasets[state.selectedDatasetIndex]),
-    [state.datasets, state.selectedDatasetIndex],
+    () => getDatasetMetricColumns(selectedDataset),
+    [selectedDataset],
   );
 
   const filteredDatasets = useMemo(() => {
@@ -177,19 +96,18 @@ const App: React.FC = () => {
         perfCollector.beginScope({
           scope: "chart",
           sessionId: activePerfSessionId(),
-          datasetId: dataset.fileName,
+          datasetId: dataset.source.id,
         });
         metricViewPerf.beginMeasurement({
           token: nextToken,
           startedAtMs: performance.now(),
-          fileName: dataset.fileName,
+          fileName: dataset.source.fileName,
           nodePath: node.path,
           fieldIndex: node.field_index,
         });
         dispatch({
           type: "select-node",
-          node,
-          selectedDatasetIndex: 0,
+          selection: createMetricSelection(dataset.source.id, node),
           renderMeasurementToken: nextToken,
         });
         return true;
@@ -211,7 +129,8 @@ const App: React.FC = () => {
       },
       datasets() {
         return state.datasets.map((dataset) => ({
-          fileName: dataset.fileName,
+          id: dataset.source.id,
+          fileName: dataset.source.fileName,
           rowCount: dataset.metricStore.rowCount,
           fieldCount: dataset.metricField.length,
         }));
@@ -223,16 +142,13 @@ const App: React.FC = () => {
     };
   }, [metricViewPerf, state.datasets, state.renderMeasurementToken]);
   const browserResetKey = useMemo(
-    () => state.datasets.map((dataset) => dataset.fileName).join("|"),
+    () => datasetBrowserResetKey(state.datasets.map((dataset) => dataset.source.id)),
     [state.datasets],
   );
-  const chartResetKey = state.selectedNode
-    ? JSON.stringify([
-        state.selectedDatasetIndex,
-        state.datasets[state.selectedDatasetIndex]?.fileName ?? "none",
-        buildSeriesListSignature(state.selectedNode),
-      ])
-    : "none";
+  const chartResetKey =
+    selectedNode && selectedDataset
+      ? JSON.stringify([selectedDataset.source.id, buildSeriesListSignature(selectedNode)])
+      : "none";
 
   const handleExportToImage = () => {
     void performanceChartRef.current?.exportToImage();
@@ -249,9 +165,7 @@ const App: React.FC = () => {
   return (
     <div className="main-container">
       <Header
-        onFilterKeywordChange={(filterKeyword) =>
-          dispatch({ type: "set-filter-keyword", filterKeyword })
-        }
+        onFilterKeywordChange={handleFilterKeywordChange}
         appVersion={import.meta.env.VITE_APP_VERSION}
       />
       <div cds-layout="horizontal align:stretch" style={{ height: "100%" }}>
@@ -268,35 +182,44 @@ const App: React.FC = () => {
                 loading={state.loading}
                 datasets={filteredDatasets}
                 resetKey={browserResetKey}
-                onSelectedChange={(node, dataIndex) => {
+                selection={state.selection}
+                onSelectedChange={(node, datasetId) => {
+                  if (!isChartableNode(node)) {
+                    return;
+                  }
+
                   const nextToken = state.renderMeasurementToken + 1;
-                  const dataset = state.datasets[dataIndex];
+                  const dataset = state.datasets.find(
+                    (candidate) => candidate.source.id === datasetId,
+                  );
+                  if (!dataset) {
+                    return;
+                  }
                   perfCollector.beginScope({
                     scope: "chart",
                     sessionId: activePerfSessionId(),
-                    datasetId: dataset?.fileName ?? `dataset-${dataIndex}`,
+                    datasetId: dataset.source.id,
                   });
                   metricViewPerf.beginMeasurement({
                     token: nextToken,
                     startedAtMs: performance.now(),
-                    fileName: dataset?.fileName ?? `dataset-${dataIndex}`,
+                    fileName: dataset.source.fileName,
                     nodePath: node.path,
                     fieldIndex: node.field_index,
                   });
                   dispatch({
                     type: "select-node",
-                    node,
-                    selectedDatasetIndex: dataIndex,
+                    selection: createMetricSelection(dataset.source.id, node),
                     renderMeasurementToken: nextToken,
                   });
                 }}
               />
-              {state.selectedNode ? (
+              {selectedNode ? (
                 <PerformanceChart
                   key={chartResetKey}
                   ref={performanceChartRef}
                   splitPosition={state.splitPosition}
-                  node={state.selectedNode}
+                  node={selectedNode}
                   metricColumns={currentMetricColumns}
                   metricField={currentMetricField}
                   renderMeasurementToken={state.renderMeasurementToken}
@@ -320,7 +243,7 @@ const App: React.FC = () => {
                 cds-layout="align:right"
                 action="outline"
                 size="sm"
-                disabled={!state.selectedNode}
+                disabled={!selectedNode}
                 onClick={handleExportToImage}
               >
                 EXPORT

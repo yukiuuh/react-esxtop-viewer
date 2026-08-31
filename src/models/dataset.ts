@@ -1,9 +1,26 @@
 import type { TreeNode } from "../TreeNode";
 
+export type DatasetId = string;
 export type DatasetFormat = "esxtop";
 export type MetricValue = string | number | null;
 export type MetricRow = readonly MetricValue[];
 export type MetricColumn = readonly MetricValue[] | Float64Array;
+
+export interface DatasetSource {
+  readonly id: DatasetId;
+  readonly fileName: string;
+  readonly size: number;
+  readonly lastModified: number;
+  readonly selectionOrdinal: number;
+}
+
+export const createDatasetSource = (file: File, selectionOrdinal: number): DatasetSource => ({
+  id: `dataset:${encodeURIComponent(file.name)}:${file.size}:${file.lastModified}:${selectionOrdinal}`,
+  fileName: file.name,
+  size: file.size,
+  lastModified: file.lastModified,
+  selectionOrdinal,
+});
 
 export interface MetricColumnStore {
   readonly rowCount: number;
@@ -75,7 +92,7 @@ export const buildMetricColumnStore = (rows: readonly MetricRow[]): MetricColumn
 };
 
 export interface Dataset {
-  readonly fileName: string;
+  readonly source: DatasetSource;
   readonly format: DatasetFormat;
   readonly metricFieldTree: TreeNode;
   readonly metricField: readonly string[];

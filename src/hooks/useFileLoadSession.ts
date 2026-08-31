@@ -66,7 +66,7 @@ export const useFileLoadSession = (
       });
       perfCollector.recordDatasetCommit({
         sessionId,
-        fileNames: result.datasets.map((dataset) => dataset.fileName),
+        fileNames: result.datasets.map((dataset) => dataset.source.fileName),
         committedAtMs: performance.now(),
         isActiveSession: activePerfSessionId() === sessionId,
       });

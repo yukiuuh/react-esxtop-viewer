@@ -2,10 +2,13 @@ import { CdsTree, CdsTreeItem } from "@cds/react/tree-view";
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
 import { TreeNode } from "./TreeNode";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Dataset } from "./models/dataset";
+import { Dataset, DatasetId } from "./models/dataset";
 import { ClarityIcons, blockIcon, blocksGroupIcon, folderIcon } from "@cds/core/icon";
 import { CdsIcon } from "@cds/react/icon";
 import { recordPerfDuration } from "./perf/collector";
+import { createMetricSelection, datasetTreeRowKey, isSameMetricSelection } from "./metricSelection";
+import type { MetricSelection } from "./metricSelection";
+import { buildMetricBrowserRows, collectExpandedMetricRowIds } from "./metricBrowserRows";
 
 ClarityIcons.addIcons(blockIcon, blocksGroupIcon, folderIcon);
 
@@ -13,103 +16,26 @@ type Props = {
   loading?: boolean;
   datasets?: Dataset[];
   resetKey?: string;
-  onSelectedChange?: (node: TreeNode, selectedDatasetIndex: number) => void;
+  selection?: MetricSelection | null;
+  onSelectedChange?: (node: TreeNode, datasetId: DatasetId) => void;
 };
-
-interface FlatRow {
-  id: string;
-  node: TreeNode;
-  depth: number;
-  isExpanded: boolean;
-  dataIndex: number;
-  isSelectable: boolean;
-}
 
 export interface MultiFileMetricBrowserHandle {
   expandAll(): boolean;
   rowCount(): number;
 }
 
-const collectExpandedNodeIds = (
-  nodes: readonly TreeNode[],
-  parentPath: string,
-  expandedNodeIds: Set<string>,
-): void => {
-  for (const node of nodes) {
-    const currentPath = `${parentPath}/${node.id}`;
-    expandedNodeIds.add(currentPath);
-    collectExpandedNodeIds(node.children, currentPath, expandedNodeIds);
-  }
-};
-
 const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((props, ref) => {
-  const { loading, datasets, resetKey, onSelectedChange } = props;
+  const { loading, datasets, resetKey, selection = null, onSelectedChange } = props;
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
-  const [selectedNodePath, setSelectedNodePath] = useState<string>("");
 
   useEffect(() => {
     setExpandedNodes(new Set());
-    setSelectedNodePath("");
   }, [resetKey]);
 
-  const flatRows = useMemo((): FlatRow[] => {
+  const flatRows = useMemo(() => {
     const startedAtMs = performance.now();
-    const rows: FlatRow[] = [];
-    if (!datasets) {
-      recordPerfDuration("tree.flatten", startedAtMs);
-      return rows;
-    }
-
-    const buildMetricRows = (
-      nodes: TreeNode[],
-      depth: number,
-      dataIndex: number,
-      parentPath: string,
-    ) => {
-      nodes.forEach((node) => {
-        const currentPath = `${parentPath}/${node.id}`;
-        const isExpanded = expandedNodes.has(currentPath);
-        rows.push({
-          id: currentPath,
-          node,
-          depth,
-          isExpanded,
-          dataIndex,
-          isSelectable: true,
-        });
-
-        if (isExpanded && node.children) {
-          buildMetricRows(node.children, depth + 1, dataIndex, currentPath);
-        }
-      });
-    };
-
-    datasets.forEach((dataset, index) => {
-      // フィルタリングによって子が空になった場合でもファイル名は表示する
-      if (!dataset.metricFieldTree) return;
-
-      const fileNodeId = `file-${index}`;
-      const isFileExpanded = expandedNodes.has(fileNodeId);
-
-      rows.push({
-        id: fileNodeId,
-        node: {
-          id: dataset.fileName,
-          children: dataset.metricFieldTree.children,
-          path: fileNodeId,
-          field_index: -2,
-        },
-        depth: 0,
-        isExpanded: isFileExpanded,
-        dataIndex: index,
-        isSelectable: false,
-      });
-
-      if (isFileExpanded) {
-        buildMetricRows(dataset.metricFieldTree.children, 1, index, fileNodeId);
-      }
-    });
-
+    const rows = buildMetricBrowserRows(datasets, expandedNodes);
     recordPerfDuration("tree.flatten", startedAtMs);
     return rows;
   }, [datasets, expandedNodes]);
@@ -129,10 +55,14 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
       expandAll() {
         if (!datasets || datasets.length === 0) return false;
         const expandedNodeIds = new Set<string>();
-        datasets.forEach((dataset, index) => {
-          const fileNodeId = `file-${index}`;
+        datasets.forEach((dataset) => {
+          const fileNodeId = datasetTreeRowKey(dataset.source.id, dataset.metricFieldTree.path);
           expandedNodeIds.add(fileNodeId);
-          collectExpandedNodeIds(dataset.metricFieldTree.children, fileNodeId, expandedNodeIds);
+          collectExpandedMetricRowIds(
+            dataset.metricFieldTree.children,
+            dataset.source.id,
+            expandedNodeIds,
+          );
         });
         setExpandedNodes(expandedNodeIds);
         return true;
@@ -156,9 +86,8 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
     });
   };
 
-  const handleSelectNode = (node: TreeNode, dataIndex: number) => {
-    onSelectedChange?.(node, dataIndex);
-    setSelectedNodePath(node.path);
+  const handleSelectNode = (node: TreeNode, datasetId: DatasetId) => {
+    onSelectedChange?.(node, datasetId);
   };
 
   if (loading) {
@@ -191,12 +120,15 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
                 data-node-path={row.node.path}
                 data-field-index={row.node.field_index}
                 data-selectable={row.isSelectable ? "true" : "false"}
-                selected={selectedNodePath === row.node.path && row.isSelectable}
+                selected={
+                  row.isSelectable &&
+                  isSameMetricSelection(selection, createMetricSelection(row.datasetId, row.node))
+                }
                 expanded={row.isExpanded}
                 expandable={row.node.children.length > 0}
                 onExpandedChange={() => handleToggleExpand(row.id)}
                 onSelectedChange={() =>
-                  row.isSelectable && handleSelectNode(row.node, row.dataIndex)
+                  row.isSelectable && handleSelectNode(row.node, row.datasetId)
                 }
                 style={{
                   position: "absolute",

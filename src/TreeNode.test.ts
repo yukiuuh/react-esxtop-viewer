@@ -1,5 +1,11 @@
 import { describe, expect, test } from "vite-plus/test";
-import { TreeNode, filterTree } from "./TreeNode";
+import {
+  TreeNode,
+  chartableChildNodes,
+  filterTree,
+  findTreeNodeByPath,
+  isChartableNode,
+} from "./TreeNode";
 
 const tree: TreeNode = {
   id: "root",
@@ -52,5 +58,82 @@ describe("filterTree", () => {
     const filtered = filterTree(tree, "uSage");
 
     expect(filtered.children).toHaveLength(0);
+  });
+});
+
+describe("tree selection helpers", () => {
+  test("finds a node by its stable path", () => {
+    expect(findTreeNodeByPath(tree, "Memory > Consumed")?.field_index).toBe(2);
+    expect(findTreeNodeByPath(tree, "Memory > Missing")).toBeNull();
+  });
+
+  test("does not confuse sibling paths with a shared prefix", () => {
+    const cpu = tree.children[0];
+    if (!cpu) {
+      throw new Error("CPU fixture node is missing");
+    }
+    const cpuGroup: TreeNode = {
+      id: "CPU Group",
+      field_index: 3,
+      path: "CPU Group",
+      children: [],
+    };
+    const rootWithSharedPrefix = {
+      ...tree,
+      children: [cpu, cpuGroup],
+    };
+
+    expect(findTreeNodeByPath(rootWithSharedPrefix, "CPU Group")).toBe(cpuGroup);
+  });
+
+  test("treats a positive-index leaf as chartable", () => {
+    const leaf = tree.children[0]?.children[0];
+
+    expect(leaf && isChartableNode(leaf)).toBe(true);
+  });
+
+  test("treats a positive-index branch as its own chartable metric", () => {
+    expect(
+      isChartableNode({
+        id: "Metric",
+        field_index: 3,
+        path: "Host > Metric",
+        children: [
+          {
+            id: "Nested",
+            field_index: -1,
+            path: "Host > Metric > Nested",
+            children: [],
+          },
+        ],
+      }),
+    ).toBe(true);
+  });
+
+  test("treats a group with direct chartable leaves as chartable", () => {
+    const cpu = tree.children[0];
+
+    expect(cpu && isChartableNode(cpu)).toBe(true);
+    expect(cpu && chartableChildNodes(cpu).map((node) => node.id)).toEqual(["Usage"]);
+  });
+
+  test("rejects containers without direct chartable leaves", () => {
+    expect(isChartableNode(tree)).toBe(false);
+    expect(
+      isChartableNode({
+        id: "Timestamp",
+        field_index: 0,
+        path: "Timestamp",
+        children: [],
+      }),
+    ).toBe(false);
+    expect(
+      isChartableNode({
+        id: "Empty",
+        field_index: -1,
+        path: "Empty",
+        children: [],
+      }),
+    ).toBe(false);
   });
 });

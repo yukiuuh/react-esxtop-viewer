@@ -75,8 +75,9 @@ Durations are milliseconds and heap values are bytes.
 | ------------------------------------------------------------------- | -------------- | ----------: | --------: | ------------: | --------------: | ---------------: | ------------: |
 | `test(perf): establish real-data verification and baseline`         | `aed77252812e` |    19700.60 | 416001756 |          7897 |         1471.75 |          1706.55 |     168820564 |
 | `refactor(types): eliminate type holes and define exact boundaries` | `aed77252812e` |    18461.30 | 404653042 |          7725 |         1286.55 |          1547.20 |     168825295 |
+| `fix(state): stabilize filtering and dataset identity`              | `aed77252812e` |    15930.00 | 414467669 |          6548 |         1215.70 |          1494.95 |     168842205 |
 
 The machine-readable baseline contains every R1-R9 metric and all raw samples. The immutable
 initial baseline SHA-256 is
 `aa41934b805d25d235ca33e39f4a757c62d86d802dc9512af7cfbad4f6b33a68`; the previous baseline
-SHA-256 is `829fa18ae6ea4cfc3c28fc30ecc341e72e8afd0fd60e5d2a65dc89de2f9e75a8`.
+SHA-256 is `e7da8dacde2bec0a0d53b6a5f63e648b6448af543c5b521ac0dcf76f44e4d61a`.

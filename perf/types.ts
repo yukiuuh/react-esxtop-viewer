@@ -1,7 +1,9 @@
+import type { DatasetId } from "../src/models/dataset";
+export type { DatasetId } from "../src/models/dataset";
+
 export const PERF_REPORT_SCHEMA_VERSION = 1 as const;
 export const PERF_COMPARISON_SCHEMA_VERSION = 1 as const;
 
-export type DatasetId = string;
 export type LoadSessionId = string;
 
 export type PerfPhase =

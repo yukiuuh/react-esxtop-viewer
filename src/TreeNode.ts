@@ -5,6 +5,34 @@ export interface TreeNode {
   path: string;
 }
 
+export const isChartableLeafNode = (node: TreeNode): boolean =>
+  node.field_index > 0 && node.children.length === 0;
+
+export const chartableChildNodes = (node: TreeNode): readonly TreeNode[] =>
+  node.children.filter(isChartableLeafNode);
+
+export const isChartableNode = (node: TreeNode): boolean =>
+  node.field_index > 0 || chartableChildNodes(node).length > 0;
+
+export const findTreeNodeByPath = (root: TreeNode, path: string): TreeNode | null => {
+  if (root.path === path) {
+    return root;
+  }
+
+  for (const child of root.children) {
+    if (child.path !== path && !path.startsWith(`${child.path} > `)) {
+      continue;
+    }
+
+    const match = findTreeNodeByPath(child, path);
+    if (match) {
+      return match;
+    }
+  }
+
+  return null;
+};
+
 // eslint-disable-next-line @typescript-eslint/no-unused-vars
 const deepCopy = (node: TreeNode): TreeNode => {
   return {
