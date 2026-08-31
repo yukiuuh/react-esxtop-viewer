@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { perfCollector } from "../perf/collector";
 import { esxtopParser } from "./esxtopParser";
-import type { ParseWorkerRequest } from "./workerProtocol";
+import type { ParseWorkerRequest, ParseWorkerResponse } from "./workerProtocol";
 
 class ParserWorkerMock {
   static instances: ParserWorkerMock[] = [];
@@ -40,11 +40,73 @@ const requireRequest = (worker: ParserWorkerMock): ParseWorkerRequest => {
   return worker.request;
 };
 
-const startParse = () => {
-  const parsePromise = esxtopParser.parse(new File(["csv"], "sample.csv", { type: "text/csv" }));
+const createResponse = (
+  type: ParseWorkerResponse["type"],
+  request: ParseWorkerRequest,
+): ParseWorkerResponse => {
+  switch (type) {
+    case "progress":
+      return {
+        type,
+        requestId: request.requestId,
+        sessionId: request.sessionId,
+        event: {
+          fileName: request.file.name,
+          stage: "parse-data",
+          message: `Parsing data from ${request.file.name}`,
+          percent: 50,
+        },
+      };
+    case "measure":
+      return {
+        type,
+        requestId: request.requestId,
+        sessionId: request.sessionId,
+        sample: {
+          phase: "worker.parseRows",
+          startedAtMs: 0,
+          durationMs: 1,
+          sessionId: request.sessionId,
+        },
+      };
+    case "done":
+      return {
+        type,
+        requestId: request.requestId,
+        sessionId: request.sessionId,
+        result: {
+          fields: ["time", "metric"],
+          fieldTree: { id: "root", field_index: 0, children: [], path: "root" },
+          rows: [["now", "1"]],
+          workerPostStartedAtEpochMs: performance.timeOrigin + performance.now(),
+        },
+      };
+    case "error":
+      return {
+        type,
+        requestId: request.requestId,
+        sessionId: request.sessionId,
+        error: {
+          code: "read-failed",
+          message: "stream closed",
+          fileName: request.file.name,
+        },
+      };
+  }
+};
+
+const startParse = (
+  controller = new AbortController(),
+  onProgress?: (event: Extract<ParseWorkerResponse, { type: "progress" }>["event"]) => void,
+) => {
+  const parsePromise = esxtopParser.parse(new File(["csv"], "sample.csv", { type: "text/csv" }), {
+    sessionId: "parser-worker-test",
+    signal: controller.signal,
+    ...(onProgress ? { onProgress } : {}),
+  });
   const worker = requireLatestWorker();
   const request = requireRequest(worker);
-  return { parsePromise, request, worker };
+  return { controller, parsePromise, request, worker };
 };
 
 describe("esxtopParser worker lifecycle", () => {
@@ -106,7 +168,10 @@ describe("esxtopParser worker lifecycle", () => {
     const workerStopped = vi.spyOn(perfCollector, "workerStopped");
     ParserWorkerMock.postMessageError = new Error("structured clone failed");
 
-    const parsePromise = esxtopParser.parse(new File(["csv"], "sample.csv", { type: "text/csv" }));
+    const parsePromise = esxtopParser.parse(new File(["csv"], "sample.csv", { type: "text/csv" }), {
+      sessionId: "parser-worker-test",
+      signal: new AbortController().signal,
+    });
     const worker = requireLatestWorker();
 
     await expect(parsePromise).rejects.toMatchObject({
@@ -117,5 +182,126 @@ describe("esxtopParser worker lifecycle", () => {
     expect(worker.terminate).toHaveBeenCalledTimes(1);
     expect(workerStopped).toHaveBeenCalledTimes(1);
     expect(perfCollector.snapshot().diagnostics.activeWorkerCount).toBe(0);
+  });
+
+  test("aborts the active Worker, removes listeners, and settles only once", async () => {
+    const controller = new AbortController();
+    const removeAbortListener = vi.spyOn(controller.signal, "removeEventListener");
+    const workerStopped = vi.spyOn(perfCollector, "workerStopped");
+    const recordError = vi.spyOn(perfCollector, "recordError");
+    const { parsePromise, request, worker } = startParse(controller);
+
+    controller.abort();
+    controller.abort();
+    worker.emitMessage(createResponse("done", request));
+
+    await expect(parsePromise).rejects.toMatchObject({
+      name: "ParseWorkerError",
+      message: "Parsing aborted: sample.csv",
+      data: { code: "aborted", fileName: "sample.csv" },
+    });
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    expect(workerStopped).toHaveBeenCalledTimes(1);
+    expect(recordError).not.toHaveBeenCalled();
+    expect(removeAbortListener).toHaveBeenCalledTimes(1);
+    expect(worker.onmessage).toBeNull();
+    expect(worker.onerror).toBeNull();
+    expect(worker.onmessageerror).toBeNull();
+    expect(perfCollector.snapshot().diagnostics.activeWorkerCount).toBe(0);
+  });
+
+  test("rejects a pre-aborted request without creating a Worker", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    const parsePromise = esxtopParser.parse(new File(["csv"], "sample.csv", { type: "text/csv" }), {
+      sessionId: "parser-worker-test",
+      signal: controller.signal,
+    });
+
+    await expect(parsePromise).rejects.toMatchObject({
+      name: "ParseWorkerError",
+      data: { code: "aborted", fileName: "sample.csv" },
+    });
+    expect(ParserWorkerMock.instances).toHaveLength(0);
+    expect(perfCollector.snapshot().diagnostics.activeWorkerCount).toBe(0);
+  });
+
+  test("resolves once and removes Worker and AbortSignal listeners", async () => {
+    const controller = new AbortController();
+    const removeAbortListener = vi.spyOn(controller.signal, "removeEventListener");
+    const onProgress = vi.fn();
+    const { parsePromise, request, worker } = startParse(controller, onProgress);
+
+    worker.emitMessage(createResponse("progress", request));
+    worker.emitMessage(createResponse("done", request));
+    const result = await parsePromise;
+    controller.abort();
+
+    expect(onProgress).toHaveBeenCalledTimes(1);
+    expect(result.fields).toEqual(["time", "metric"]);
+    expect(result.rows).toEqual([["now", "1"]]);
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
+    expect(removeAbortListener).toHaveBeenCalledTimes(1);
+    expect(worker.onmessage).toBeNull();
+    expect(worker.onerror).toBeNull();
+    expect(worker.onmessageerror).toBeNull();
+    expect(perfCollector.snapshot().diagnostics.activeWorkerCount).toBe(0);
+  });
+
+  test.each(["progress", "measure", "done", "error"] as const)(
+    "rejects a %s response with a mismatched request ID",
+    async (responseType) => {
+      const { parsePromise, request, worker } = startParse();
+
+      worker.emitMessage({
+        ...createResponse(responseType, request),
+        requestId: "parse-other",
+      });
+
+      await expect(parsePromise).rejects.toMatchObject({
+        name: "ParseWorkerError",
+        message: "Parser worker returned a response for a different request",
+        data: { code: "worker-failed", fileName: "sample.csv" },
+      });
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test.each(["progress", "measure", "done", "error"] as const)(
+    "rejects a %s response with a mismatched session ID",
+    async (responseType) => {
+      const { parsePromise, request, worker } = startParse();
+
+      worker.emitMessage({
+        ...createResponse(responseType, request),
+        sessionId: "session-other",
+      });
+
+      await expect(parsePromise).rejects.toMatchObject({
+        name: "ParseWorkerError",
+        message: "Parser worker returned a response for a different request",
+        data: { code: "worker-failed", fileName: "sample.csv" },
+      });
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  test("rejects a measure whose embedded session ID does not match its envelope", async () => {
+    const { parsePromise, request, worker } = startParse();
+    const measure = createResponse("measure", request);
+    if (measure.type !== "measure") throw new Error("Expected a measure response");
+
+    worker.emitMessage({
+      ...measure,
+      sample: { ...measure.sample, sessionId: "session-other" },
+    });
+
+    await expect(parsePromise).rejects.toMatchObject({
+      name: "ParseWorkerError",
+      message: "Parser worker returned a measure for a different session",
+      data: { code: "worker-failed", fileName: "sample.csv" },
+    });
+    expect(worker.terminate).toHaveBeenCalledTimes(1);
   });
 });

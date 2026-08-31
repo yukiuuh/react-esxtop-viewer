@@ -1,5 +1,6 @@
-import type { WorkerPerfSample, LoadSessionId } from "../../perf/types";
+import type { WorkerPerfSample } from "../../perf/types";
 import type { TreeNode } from "../TreeNode";
+import type { LoadSessionId } from "../models/loadSession";
 import type { LoadProgressEvent } from "../services/loadProgress";
 
 export type ParseRequestId = string;

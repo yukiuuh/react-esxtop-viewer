@@ -86,6 +86,110 @@ test.describe("real esxtop fixture", () => {
     expect(await filterSampleCount()).toBe(initialCount + 1);
   });
 
+  test("aborts a replaced load and commits only the replacement session", async ({ page }) => {
+    const replacementName = "replacement.csv";
+
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() =>
+      Boolean(window.__ESXTOP_PERF__ && window.__ESXTOP_PERF_DRIVER__),
+    );
+    await page.evaluate(() => window.__ESXTOP_PERF__?.reset("e2e-session-ownership"));
+
+    await page.getByTestId("file-input").setInputFiles(REAL_FIXTURE_PATH);
+    await page.waitForFunction(
+      () => (window.__ESXTOP_PERF__?.snapshot().diagnostics.activeWorkerCount ?? 0) >= 1,
+    );
+
+    await page.getByTestId("file-input").setInputFiles({
+      name: replacementName,
+      mimeType: "text/csv",
+      buffer: SMALL_ESXTOP_CSV,
+    });
+    await page.waitForFunction((expectedName) => {
+      const collector = window.__ESXTOP_PERF__;
+      const driver = window.__ESXTOP_PERF_DRIVER__;
+      if (!collector || !driver) return false;
+
+      const snapshot = collector.snapshot();
+      const datasets = driver.datasets();
+      return (
+        snapshot.diagnostics.activeWorkerCount === 0 &&
+        snapshot.durations.some((sample) => sample.phase === "load.abort") &&
+        datasets.length === 1 &&
+        datasets[0]?.fileName === expectedName
+      );
+    }, replacementName);
+
+    const outcome = await page.evaluate(() => ({
+      datasets: window.__ESXTOP_PERF_DRIVER__?.datasets() ?? [],
+      snapshot: window.__ESXTOP_PERF__?.snapshot(),
+    }));
+    expect(outcome.snapshot).toBeDefined();
+    if (!outcome.snapshot) throw new Error("Performance collector is unavailable");
+
+    expect(outcome.datasets.map(({ fileName }) => fileName)).toEqual([replacementName]);
+    expect(outcome.snapshot.diagnostics.activeWorkerCount).toBe(0);
+    expect(outcome.snapshot.diagnostics.errors).toEqual([]);
+
+    const replacementCommit = outcome.snapshot.datasetCommits.find(
+      (commit) => commit.isActiveSession && commit.fileNames[0] === replacementName,
+    );
+    expect(replacementCommit).toBeDefined();
+    expect(outcome.snapshot.datasetCommits.filter((commit) => !commit.isActiveSession)).toEqual([]);
+
+    const abortSamples = outcome.snapshot.durations.filter(
+      (sample) => sample.phase === "load.abort",
+    );
+    expect(abortSamples).toHaveLength(1);
+    expect(abortSamples[0]?.sessionId).not.toBe(replacementCommit?.sessionId);
+    expect(abortSamples[0]?.durationMs).toBeGreaterThanOrEqual(0);
+    expect(abortSamples[0]?.durationMs).toBeLessThanOrEqual(100);
+  });
+
+  test("aborts an in-flight load when the file selection is cleared", async ({ page }) => {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() =>
+      Boolean(window.__ESXTOP_PERF__ && window.__ESXTOP_PERF_DRIVER__),
+    );
+
+    await page.getByTestId("file-input").setInputFiles(REAL_FIXTURE_PATH);
+    await page.waitForFunction(
+      () => (window.__ESXTOP_PERF__?.snapshot().diagnostics.activeWorkerCount ?? 0) >= 1,
+    );
+    await page.getByTestId("file-input").setInputFiles([]);
+    await page.waitForFunction(() => {
+      const collector = window.__ESXTOP_PERF__;
+      const driver = window.__ESXTOP_PERF_DRIVER__;
+      if (!collector || !driver) return false;
+
+      const snapshot = collector.snapshot();
+      return (
+        snapshot.diagnostics.activeWorkerCount === 0 &&
+        snapshot.durations.some((sample) => sample.phase === "load.abort") &&
+        driver.datasets().length === 0
+      );
+    });
+
+    const outcome = await page.evaluate(() => ({
+      datasets: window.__ESXTOP_PERF_DRIVER__?.datasets() ?? [],
+      snapshot: window.__ESXTOP_PERF__?.snapshot(),
+    }));
+    expect(outcome.snapshot).toBeDefined();
+    if (!outcome.snapshot) throw new Error("Performance collector is unavailable");
+
+    const abortSamples = outcome.snapshot.durations.filter(
+      (sample) => sample.phase === "load.abort",
+    );
+    expect(outcome.datasets).toEqual([]);
+    expect(outcome.snapshot.datasetCommits).toEqual([]);
+    expect(outcome.snapshot.diagnostics.activeWorkerCount).toBe(0);
+    expect(outcome.snapshot.diagnostics.datasetCount).toBe(0);
+    expect(outcome.snapshot.diagnostics.errors).toEqual([]);
+    expect(abortSamples).toHaveLength(1);
+    expect(abortSamples[0]?.durationMs).toBeGreaterThanOrEqual(0);
+    expect(abortSamples[0]?.durationMs).toBeLessThanOrEqual(100);
+  });
+
   test("matches the fingerprint after a complete application parse", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.waitForFunction(

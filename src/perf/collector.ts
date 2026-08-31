@@ -314,9 +314,6 @@ export const perfCollector: PerfCollectorApi = PERF_ENABLED
   ? enabledPerfCollector
   : disabledPerfCollector;
 
-export const nextPerfSessionId = (): LoadSessionId =>
-  `load-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-
 export const recordPerfDuration = (
   phase: PerfPhase,
   startedAtMs: number,

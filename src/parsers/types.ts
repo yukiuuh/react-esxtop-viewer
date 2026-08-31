@@ -1,6 +1,7 @@
 import type { TreeNode } from "../TreeNode";
 import { buildMetricColumnStore } from "../models/dataset";
 import type { Dataset, DatasetFormat, DatasetSource, MetricRow } from "../models/dataset";
+import type { LoadSessionId } from "../models/loadSession";
 import type { LoadProgressEvent } from "../services/loadProgress";
 
 export interface ParsedMetricData {
@@ -9,10 +10,16 @@ export interface ParsedMetricData {
   readonly rows: readonly MetricRow[];
 }
 
+export interface ParseFileOptions {
+  readonly sessionId: LoadSessionId;
+  readonly signal: AbortSignal;
+  readonly onProgress?: (event: LoadProgressEvent) => void;
+}
+
 export interface FileParser {
   readonly format: DatasetFormat;
   canParse(file: File): boolean | Promise<boolean>;
-  parse(file: File, onProgress?: (event: LoadProgressEvent) => void): Promise<ParsedMetricData>;
+  parse(file: File, options: ParseFileOptions): Promise<ParsedMetricData>;
 }
 
 export const toDataset = (

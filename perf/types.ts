@@ -1,10 +1,10 @@
 import type { DatasetId } from "../src/models/dataset";
+import type { LoadSessionId } from "../src/models/loadSession";
 export type { DatasetId } from "../src/models/dataset";
+export type { LoadSessionId } from "../src/models/loadSession";
 
 export const PERF_REPORT_SCHEMA_VERSION = 1 as const;
 export const PERF_COMPARISON_SCHEMA_VERSION = 1 as const;
-
-export type LoadSessionId = string;
 
 export type PerfPhase =
   | "load.session"

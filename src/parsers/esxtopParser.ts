@@ -1,5 +1,5 @@
 import { FileParser, ParsedMetricData } from "./types";
-import { activePerfSessionId, perfCollector, recordPerfDuration } from "../perf/collector";
+import { perfCollector, recordPerfDuration } from "../perf/collector";
 import {
   assertNever,
   ParseWorkerError,
@@ -16,6 +16,12 @@ const nextParseRequestId = (): ParseRequestId => {
   return `parse-${parseRequestOrdinal}`;
 };
 
+const abortedWorkerError = (fileName: string): WorkerErrorData => ({
+  code: "aborted",
+  message: `Parsing aborted: ${fileName}`,
+  fileName,
+});
+
 export const esxtopParser: FileParser = {
   format: "esxtop",
 
@@ -23,30 +29,60 @@ export const esxtopParser: FileParser = {
     return file.name.toLowerCase().endsWith(".csv");
   },
 
-  async parse(file, onProgress): Promise<ParsedMetricData> {
-    const sessionId = activePerfSessionId();
+  async parse(file, options): Promise<ParsedMetricData> {
+    const { onProgress, sessionId, signal } = options;
+    if (signal.aborted) {
+      throw new ParseWorkerError(abortedWorkerError(file.name));
+    }
+
     const requestId = nextParseRequestId();
     return new Promise((resolve, reject) => {
       const worker = new Worker(new URL("./esxtopParser.worker.ts", import.meta.url), {
         type: "module",
       });
       let workerIsActive = true;
+      let settled = false;
       perfCollector.workerStarted(sessionId);
 
-      const terminateWorker = () => {
+      const terminateWorker = (): void => {
         if (!workerIsActive) return;
         workerIsActive = false;
         worker.terminate();
         perfCollector.workerStopped(sessionId);
       };
 
+      const removeListeners = (): void => {
+        worker.onmessage = null;
+        worker.onerror = null;
+        worker.onmessageerror = null;
+        signal.removeEventListener("abort", handleAbort);
+      };
+
       const rejectWithWorkerError = (error: WorkerErrorData): void => {
+        if (settled) return;
+        settled = true;
+        removeListeners();
         terminateWorker();
-        perfCollector.recordError(error.message);
+        if (error.code !== "aborted") {
+          perfCollector.recordError(error.message);
+        }
         reject(new ParseWorkerError(error));
       };
 
+      const resolveWithWorkerResult = (result: ParsedMetricData): void => {
+        if (settled) return;
+        settled = true;
+        removeListeners();
+        terminateWorker();
+        resolve(result);
+      };
+
+      function handleAbort(): void {
+        rejectWithWorkerError(abortedWorkerError(file.name));
+      }
+
       worker.onmessage = (event: MessageEvent<ParseWorkerResponse>): void => {
+        if (settled) return;
         try {
           const response = event.data;
           if (response.requestId !== requestId || response.sessionId !== sessionId) {
@@ -63,6 +99,9 @@ export const esxtopParser: FileParser = {
               onProgress?.(response.event);
               return;
             case "measure":
+              if (response.sample.sessionId !== sessionId) {
+                throw new Error("Parser worker returned a measure for a different session");
+              }
               perfCollector.recordDuration({
                 ...response.sample,
                 sessionId,
@@ -91,7 +130,6 @@ export const esxtopParser: FileParser = {
                 checkpoint: "worker.parseComplete",
                 sessionId,
               });
-              terminateWorker();
               recordPerfDuration("main.receiveWorkerResult", receiveStartedAtMs, {
                 sessionId,
                 fileName: file.name,
@@ -103,7 +141,7 @@ export const esxtopParser: FileParser = {
                 checkpoint: "main.workerResultReceived",
                 sessionId,
               });
-              resolve({
+              resolveWithWorkerResult({
                 fields: result.fields,
                 fieldTree: result.fieldTree,
                 rows: result.rows,
@@ -141,6 +179,12 @@ export const esxtopParser: FileParser = {
           fileName: file.name,
         });
       };
+
+      signal.addEventListener("abort", handleAbort, { once: true });
+      if (signal.aborted) {
+        handleAbort();
+        return;
+      }
 
       const request: ParseWorkerRequest = { type: "parse", requestId, sessionId, file };
       try {

@@ -1,105 +1,141 @@
-import { Dispatch } from "react";
+import { Dispatch, useCallback, useEffect, useRef } from "react";
+import type { AppAction } from "../appState";
 import { logMemorySnapshotToConsole, logPerfSessionToConsole } from "../devPerf";
-import { Dataset } from "../models/dataset";
-import {
-  activePerfSessionId,
-  nextPerfSessionId,
-  perfCollector,
-  recordPerfDuration,
-} from "../perf/collector";
+import { nextLoadSessionId } from "../models/loadSession";
+import type { LoadSessionId } from "../models/loadSession";
+import { activePerfSessionId, perfCollector, recordPerfDuration } from "../perf/collector";
 import { formatLoadProgress } from "../services/loadProgress";
-import { FileLoadError, loadFiles } from "../services/fileLoadService";
+import { FileLoadError, isFileLoadAbortError, loadFiles } from "../services/fileLoadService";
 
-type FileLoadAction =
-  | { type: "set-loading-message"; loadingMessage: string }
-  | { type: "start-loading" }
-  | { type: "load-succeeded"; datasets: Dataset[] }
-  | { type: "load-failed" }
-  | { type: "clear-files" };
+interface ActiveLoadSession {
+  readonly id: LoadSessionId;
+  readonly controller: AbortController;
+}
+
+const abortSession = (session: ActiveLoadSession): void => {
+  perfCollector.requestSessionAbort(session.id);
+  session.controller.abort();
+};
 
 export const useFileLoadSession = (
-  dispatch: Dispatch<FileLoadAction>,
+  dispatch: Dispatch<AppAction>,
   resetMetricViewPerf: () => void,
 ) => {
-  return async (files: File[]) => {
-    if (files.length === 0) {
-      const clearStartedAtMs = performance.now();
+  const activeSessionRef = useRef<ActiveLoadSession | null>(null);
+
+  useEffect(
+    () => () => {
+      const session = activeSessionRef.current;
+      if (!session) return;
+
+      activeSessionRef.current = null;
+      abortSession(session);
+      perfCollector.endScope("load", session.id);
+    },
+    [],
+  );
+
+  return useCallback(
+    async (files: File[]) => {
+      if (files.length === 0) {
+        const clearStartedAtMs = performance.now();
+        const session = activeSessionRef.current;
+        const sessionId = session?.id ?? activePerfSessionId();
+        activeSessionRef.current = null;
+        if (session) abortSession(session);
+        resetMetricViewPerf();
+        dispatch({ type: "clear-files" });
+        recordPerfDuration("dataset.clear", clearStartedAtMs, { sessionId });
+        perfCollector.setDatasetCount(0);
+        perfCollector.checkpoint({
+          checkpoint: "dataset.cleared",
+          sessionId,
+          metricStoreEstimatedBytes: 0,
+          transferBytes: 0,
+        });
+        perfCollector.endScope("load", sessionId);
+        perfCollector.endScope("chart");
+        logMemorySnapshotToConsole("[dev-perf] after clear files");
+        return;
+      }
+
+      const previousSession = activeSessionRef.current;
+      const sessionId = nextLoadSessionId();
+      const controller = new AbortController();
+      perfCollector.reset(sessionId);
+      activeSessionRef.current = { id: sessionId, controller };
+      if (previousSession) abortSession(previousSession);
+      perfCollector.beginScope({ scope: "load", sessionId });
+      perfCollector.checkpoint({ checkpoint: "file.beforeInput", sessionId });
+      logMemorySnapshotToConsole("[dev-perf] before clearing current dataset");
       resetMetricViewPerf();
-      dispatch({ type: "clear-files" });
-      recordPerfDuration("dataset.clear", clearStartedAtMs, {
-        sessionId: activePerfSessionId(),
-      });
-      perfCollector.setDatasetCount(0);
-      perfCollector.checkpoint({
-        checkpoint: "dataset.cleared",
-        sessionId: activePerfSessionId(),
-        metricStoreEstimatedBytes: 0,
-        transferBytes: 0,
-      });
-      perfCollector.endScope("load", activePerfSessionId());
-      perfCollector.endScope("chart");
-      logMemorySnapshotToConsole("[dev-perf] after clear files");
-      return;
-    }
+      dispatch({ type: "start-loading", sessionId });
 
-    const previousSessionId = activePerfSessionId();
-    const sessionId = nextPerfSessionId();
-    perfCollector.reset(sessionId);
-    perfCollector.requestSessionAbort(previousSessionId);
-    perfCollector.beginScope({ scope: "load", sessionId });
-    perfCollector.checkpoint({ checkpoint: "file.beforeInput", sessionId });
-    logMemorySnapshotToConsole("[dev-perf] before clearing current dataset");
-    resetMetricViewPerf();
-    dispatch({ type: "start-loading" });
+      const sessionStart = performance.now();
+      const startedAt = new Date().toISOString();
 
-    const sessionStart = performance.now();
-    const startedAt = new Date().toISOString();
+      try {
+        const result = await loadFiles(files, {
+          sessionId,
+          signal: controller.signal,
+          onProgress(event) {
+            dispatch({
+              type: "set-loading-message",
+              sessionId,
+              loadingMessage: formatLoadProgress(event),
+            });
+          },
+        });
+        const ownsSession = activeSessionRef.current?.id === sessionId;
+        perfCollector.recordDatasetCommit({
+          sessionId,
+          fileNames: result.datasets.map((dataset) => dataset.source.fileName),
+          committedAtMs: performance.now(),
+          isActiveSession: ownsSession,
+        });
+        dispatch({ type: "load-succeeded", sessionId, datasets: result.datasets });
+        if (!ownsSession) return;
 
-    try {
-      const result = await loadFiles(files, {
-        onProgress(event) {
-          dispatch({
-            type: "set-loading-message",
-            loadingMessage: formatLoadProgress(event),
-          });
-        },
-      });
-      perfCollector.recordDatasetCommit({
-        sessionId,
-        fileNames: result.datasets.map((dataset) => dataset.source.fileName),
-        committedAtMs: performance.now(),
-        isActiveSession: activePerfSessionId() === sessionId,
-      });
-      dispatch({ type: "load-succeeded", datasets: result.datasets });
-      perfCollector.setDatasetCount(result.datasets.length);
-      perfCollector.checkpoint({
-        checkpoint: "dataset.committed",
-        sessionId,
-        metricStoreEstimatedBytes: result.datasets.reduce(
-          (total, dataset) => total + dataset.metricStore.estimatedBytes,
-          0,
-        ),
-      });
-      logPerfSessionToConsole({
-        startedAt,
-        totalDurationMs: performance.now() - sessionStart,
-        files: result.metrics,
-      });
-      logMemorySnapshotToConsole("[dev-perf] after load");
-    } catch (error) {
-      console.error("File processing failed:", error);
-      perfCollector.recordError(error instanceof Error ? error.message : "File processing failed");
-      dispatch({ type: "load-failed" });
-      if (error instanceof FileLoadError) {
+        activeSessionRef.current = null;
+        perfCollector.setDatasetCount(result.datasets.length);
+        perfCollector.checkpoint({
+          checkpoint: "dataset.committed",
+          sessionId,
+          metricStoreEstimatedBytes: result.datasets.reduce(
+            (total, dataset) => total + dataset.metricStore.estimatedBytes,
+            0,
+          ),
+        });
         logPerfSessionToConsole({
           startedAt,
           totalDurationMs: performance.now() - sessionStart,
-          files: [error.metric],
+          files: result.metrics,
         });
+        logMemorySnapshotToConsole("[dev-perf] after load");
+      } catch (error) {
+        const loadError = error instanceof Error ? error : new Error("File processing failed");
+        const ownedSession = activeSessionRef.current;
+        if (ownedSession?.id !== sessionId) return;
+
+        activeSessionRef.current = null;
+        abortSession(ownedSession);
+        if (isFileLoadAbortError(loadError)) return;
+
+        console.error("File processing failed:", loadError);
+        perfCollector.recordError(loadError.message);
+        dispatch({ type: "load-failed", sessionId });
+        if (loadError instanceof FileLoadError) {
+          logPerfSessionToConsole({
+            startedAt,
+            totalDurationMs: performance.now() - sessionStart,
+            files: [loadError.metric],
+          });
+        }
+      } finally {
+        recordPerfDuration("load.session", sessionStart, { sessionId });
+        perfCollector.endScope("load", sessionId);
       }
-    } finally {
-      recordPerfDuration("load.session", sessionStart, { sessionId });
-      perfCollector.endScope("load", sessionId);
-    }
-  };
+    },
+    [dispatch, resetMetricViewPerf],
+  );
 };
