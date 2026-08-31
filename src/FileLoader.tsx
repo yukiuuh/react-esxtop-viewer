@@ -11,6 +11,7 @@ type Props = {
 const FileLoader: React.FC<Props> = (props) => {
   const inputRef = useRef<HTMLInputElement>(null);
   const [inputFiles, setInputFiles] = useState<FileList | null>(null);
+  const statusProps = props.status === undefined ? {} : { status: props.status };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (!e.target.files) return;
@@ -27,7 +28,7 @@ const FileLoader: React.FC<Props> = (props) => {
 
   return (
     <div cds-layout="horizontal gap:md align:stretch">
-      <CdsFile layout="compact" status={props.status}>
+      <CdsFile layout="compact" {...statusProps}>
         <label>Input File(s): </label>
         <input
           data-testid="file-input"
@@ -37,7 +38,7 @@ const FileLoader: React.FC<Props> = (props) => {
           onChange={handleChange}
           ref={inputRef}
         />
-        <CdsControlMessage status={props.status}>
+        <CdsControlMessage {...statusProps}>
           {props.status == "error"
             ? "Error"
             : props.loading

@@ -1,17 +1,18 @@
-import { Datum } from "plotly.js";
-import { TreeNode } from "../TreeNode";
+import type { TreeNode } from "../TreeNode";
 
 export type DatasetFormat = "esxtop";
-export type MetricColumn = Datum[] | Float64Array;
+export type MetricValue = string | number | null;
+export type MetricRow = readonly MetricValue[];
+export type MetricColumn = readonly MetricValue[] | Float64Array;
 
 export interface MetricColumnStore {
-  rowCount: number;
-  columns: MetricColumn[];
-  numericColumnCount: number;
-  estimatedBytes: number;
+  readonly rowCount: number;
+  readonly columns: readonly MetricColumn[];
+  readonly numericColumnCount: number;
+  readonly estimatedBytes: number;
 }
 
-export const buildMetricColumnStore = (rows: Datum[][]): MetricColumnStore => {
+export const buildMetricColumnStore = (rows: readonly MetricRow[]): MetricColumnStore => {
   const columnCount = rows[0]?.length ?? 0;
   const rowCount = rows.length;
   const metricColumns: MetricColumn[] = Array.from({ length: columnCount }, () => []);
@@ -25,7 +26,7 @@ export const buildMetricColumnStore = (rows: Datum[][]): MetricColumnStore => {
     };
   }
 
-  const xColumn: Datum[] = Array.from({ length: rowCount }, (_, rowIndex) => {
+  const xColumn: MetricValue[] = Array.from({ length: rowCount }, (_, rowIndex) => {
     return rows[rowIndex]?.[0] ?? null;
   });
   metricColumns[0] = xColumn;
@@ -74,9 +75,9 @@ export const buildMetricColumnStore = (rows: Datum[][]): MetricColumnStore => {
 };
 
 export interface Dataset {
-  fileName: string;
-  format: DatasetFormat;
-  metricFieldTree: TreeNode;
-  metricField: string[];
-  metricStore: MetricColumnStore;
+  readonly fileName: string;
+  readonly format: DatasetFormat;
+  readonly metricFieldTree: TreeNode;
+  readonly metricField: readonly string[];
+  readonly metricStore: MetricColumnStore;
 }

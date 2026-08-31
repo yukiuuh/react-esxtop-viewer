@@ -15,6 +15,18 @@ type LoadFilesResult = {
   metrics: FileLoadMetric[];
 };
 
+export class FileLoadError extends Error {
+  readonly metric: FileLoadMetric;
+  readonly originalError: Error;
+
+  constructor(originalError: Error, metric: FileLoadMetric) {
+    super(originalError.message);
+    this.name = "FileLoadError";
+    this.metric = metric;
+    this.originalError = originalError;
+  }
+}
+
 const availableParsers: FileParser[] = [esxtopParser];
 
 const resolveParser = async (file: File, parsers: FileParser[]): Promise<FileParser> => {
@@ -117,6 +129,7 @@ const loadFile = async (
 
     return { dataset, metric };
   } catch (error) {
+    const originalError = error instanceof Error ? error : new Error("Unknown error");
     const metric: FileLoadMetric = {
       fileName: file.name,
       fileSize: file.size,
@@ -125,10 +138,9 @@ const loadFile = async (
       metricFieldCount,
       metricRowCount,
       status: "error",
-      errorMessage: error instanceof Error ? error.message : "Unknown error",
+      errorMessage: originalError.message,
     };
-    (error as Error & { __perfMetric?: FileLoadMetric }).__perfMetric = metric;
-    throw error;
+    throw new FileLoadError(originalError, metric);
   }
 };
 
@@ -147,8 +159,8 @@ export const loadFiles = async (
   };
 };
 
-export const getDatasetMetricFields = (dataset: Dataset | undefined): string[] =>
+export const getDatasetMetricFields = (dataset: Dataset | undefined): readonly string[] =>
   dataset?.metricField || [];
 
-export const getDatasetMetricColumns = (dataset: Dataset | undefined): MetricColumn[] =>
+export const getDatasetMetricColumns = (dataset: Dataset | undefined): readonly MetricColumn[] =>
   dataset?.metricStore.columns || [];

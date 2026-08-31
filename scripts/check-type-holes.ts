@@ -18,10 +18,12 @@ interface CliOptions extends TypeHoleAuditOptions {
   readonly outputPath: string;
 }
 
+export const shouldFailTypeHoleAudit = (report: TypeHoleAuditReport): boolean =>
+  report.mode === "enforce" && report.findingCount >= 1;
+
 const toPortablePath = (path: string): string => path.split(sep).join("/");
 
-const isMissingPathError = (error: Error): boolean =>
-  (error as NodeJS.ErrnoException).code === "ENOENT";
+const isMissingPathError = (error: Error): boolean => "code" in error && error.code === "ENOENT";
 
 const collectSourceFiles = async (rootDirectory: string): Promise<readonly string[]> => {
   const collected: string[] = [];
@@ -224,17 +226,20 @@ const readArgument = (args: readonly string[], name: string): string | null => {
   return index >= 0 ? (args[index + 1] ?? null) : null;
 };
 
-const parseCliOptions = (args: readonly string[]): CliOptions => {
-  const rootDirectory = resolve(readArgument(args, "--root") ?? process.cwd());
+export const resolveTypeHoleMode = (args: readonly string[]): TypeHoleAuditReport["mode"] => {
   const requestedMode = readArgument(args, "--mode");
-  const mode = args.includes("--enforce") || requestedMode === "enforce" ? "enforce" : "audit";
   if (requestedMode !== null && requestedMode !== "audit" && requestedMode !== "enforce") {
     throw new Error(`Unsupported type-hole mode: ${requestedMode}`);
   }
+  return requestedMode === "audit" && !args.includes("--enforce") ? "audit" : "enforce";
+};
+
+const parseCliOptions = (args: readonly string[]): CliOptions => {
+  const rootDirectory = resolve(readArgument(args, "--root") ?? process.cwd());
   const requestedOutput = readArgument(args, "--output") ?? ".perf/type-holes.json";
   return {
     rootDirectory,
-    mode,
+    mode: resolveTypeHoleMode(args),
     outputPath: resolve(rootDirectory, requestedOutput),
   };
 };
@@ -252,7 +257,7 @@ const runCli = async (): Promise<void> => {
     `${report.mode.toUpperCase()}: ${report.findingCount} type holes across ${report.scannedFileCount} files (${toPortablePath(relative(options.rootDirectory, options.outputPath))})`,
   );
 
-  if (report.mode === "enforce" && report.findingCount > 0) process.exitCode = 1;
+  if (shouldFailTypeHoleAudit(report)) process.exitCode = 1;
 };
 
 const entryPath = process.argv[1];

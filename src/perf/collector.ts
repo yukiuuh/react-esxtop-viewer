@@ -37,6 +37,9 @@ interface PendingSessionAbort {
   readonly requestedAtMs: number;
 }
 
+const datasetIdProperty = (datasetId: DatasetId | undefined): { readonly datasetId?: DatasetId } =>
+  datasetId === undefined ? {} : { datasetId };
+
 let activeSessionId: LoadSessionId = PAGE_SESSION_ID;
 let durations: PerfDurationSample[] = [];
 let heaps: PerfHeapSample[] = [];
@@ -159,7 +162,7 @@ const checkpoint = (input: PerfCheckpointInput): void => {
     activeWorkerCount,
     chartListenerCount,
     sessionId: input.sessionId ?? activeSessionId,
-    datasetId: input.datasetId,
+    ...datasetIdProperty(input.datasetId),
   });
 };
 
@@ -374,7 +377,7 @@ const longTaskContext = (
     return {
       scope: matched.scope,
       sessionId: matched.sessionId,
-      datasetId: matched.datasetId,
+      ...datasetIdProperty(matched.datasetId),
     };
   }
 
@@ -391,7 +394,7 @@ export const recordObservedLongTask = (startedAtMs: number, durationMs: number):
     durationMs,
     scope: context.scope,
     sessionId: context.sessionId,
-    datasetId: context.datasetId,
+    ...datasetIdProperty(context.datasetId),
   });
 };
 

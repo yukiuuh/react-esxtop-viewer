@@ -1,5 +1,8 @@
-self.onmessage = async (e) => {
-  const { file, skipFirstRow } = e.data;
+import type { CsvParserWorkerRequest, CsvParserWorkerResponse } from "./legacyWorkerProtocol";
+import { assertNever } from "./parsers/workerProtocol";
+
+const parseFile = async (request: CsvParserWorkerRequest): Promise<void> => {
+  const { file, skipFirstRow } = request;
   const reader = file.stream().getReader();
   const decoder = new TextDecoder();
   let buffer = "";
@@ -8,8 +11,11 @@ self.onmessage = async (e) => {
   let firstLineSkipped = !skipFirstRow;
   let loaded = 0;
   const total = file.size;
+  const postResponse = (response: CsvParserWorkerResponse): void => {
+    self.postMessage(response);
+  };
 
-  const processLine = (line: string) => {
+  const processLine = (line: string): void => {
     if (!firstLineSkipped) {
       firstLineSkipped = true;
       return;
@@ -31,38 +37,62 @@ self.onmessage = async (e) => {
     );
 
     if (rows.length >= batchSize) {
-      self.postMessage({ type: "chunk", data: rows });
+      postResponse({ type: "chunk", rows });
       rows = []; // Reset the batch
     }
   };
 
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    if (value) {
+  try {
+    let done = false;
+    while (!done) {
+      const readResult = await reader.read();
+      if (readResult.done) {
+        done = true;
+        continue;
+      }
+      const value = readResult.value;
+      if (value === undefined) {
+        throw new Error("CSV stream returned no data");
+      }
       loaded += value.length;
       if (total > 0) {
-        self.postMessage({ type: "progress", data: (loaded / total) * 100.0 });
+        postResponse({ type: "progress", percent: (loaded / total) * 100.0 });
       }
       buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() ?? "";
+      for (const line of lines) {
+        processLine(line);
+      }
     }
-    const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
-    for (const line of lines) {
-      processLine(line);
+
+    if (buffer.length > 0) {
+      processLine(buffer);
     }
-  }
 
-  if (buffer.length > 0) {
-    processLine(buffer);
-  }
+    // Send any remaining rows
+    if (rows.length > 0) {
+      postResponse({ type: "chunk", rows });
+    }
 
-  // Send any remaining rows
-  if (rows.length > 0) {
-    self.postMessage({ type: "chunk", data: rows });
+    postResponse({ type: "done" }); // Signal completion
+    self.close();
+  } catch (error) {
+    postResponse({
+      type: "error",
+      error: { message: error instanceof Error ? error.message : "CSV parsing failed" },
+    });
+    self.close();
   }
+};
 
-  self.postMessage({ type: "done" }); // Signal completion
-  self.close();
+self.onmessage = (event: MessageEvent<CsvParserWorkerRequest>): void => {
+  const requestType = event.data.type;
+  switch (requestType) {
+    case "parse":
+      void parseFile(event.data);
+      return;
+    default:
+      assertNever(requestType);
+  }
 };

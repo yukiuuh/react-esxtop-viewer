@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vite-plus/test";
-import { auditTypeHoles } from "./check-type-holes";
+import { auditTypeHoles, resolveTypeHoleMode, shouldFailTypeHoleAudit } from "./check-type-holes";
 
 const temporaryDirectories: string[] = [];
 
@@ -45,6 +45,28 @@ describe("type-hole audit", () => {
         { rule: "bare-ambient-module", count: 1 },
         { rule: "ts-expect-error", count: 1 },
       ]),
+    );
+    expect(shouldFailTypeHoleAudit(report)).toBe(false);
+    expect(
+      shouldFailTypeHoleAudit({
+        ...report,
+        mode: "enforce",
+        findingCount: 1,
+        findings: report.findings.slice(0, 1),
+      }),
+    ).toBe(true);
+    expect(
+      shouldFailTypeHoleAudit({ ...report, mode: "enforce", findingCount: 0, findings: [] }),
+    ).toBe(false);
+  });
+
+  test("defaults the command-line gate to enforce mode", () => {
+    expect(resolveTypeHoleMode([])).toBe("enforce");
+    expect(resolveTypeHoleMode(["--mode", "enforce"])).toBe("enforce");
+    expect(resolveTypeHoleMode(["--mode", "audit"])).toBe("audit");
+    expect(resolveTypeHoleMode(["--mode", "audit", "--enforce"])).toBe("enforce");
+    expect(() => resolveTypeHoleMode(["--mode", "unsupported"])).toThrow(
+      "Unsupported type-hole mode: unsupported",
     );
   });
 });

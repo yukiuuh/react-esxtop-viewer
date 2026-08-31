@@ -1,4 +1,11 @@
-import { TreeNode } from "./TreeNode";
+import type { TreeNode } from "./TreeNode";
+import type {
+  CsvParserWorkerRequest,
+  CsvParserWorkerResponse,
+  HeaderReaderWorkerRequest,
+  HeaderReaderWorkerResponse,
+} from "./legacyWorkerProtocol";
+import { assertNever } from "./parsers/workerProtocol";
 import { parseCsvHeaderLine } from "./parsers/csvFormat";
 
 export const removeFirstLineFromCSV = (
@@ -10,7 +17,7 @@ export const removeFirstLineFromCSV = (
   let loaded = 0;
   const total = inputFile.size;
 
-  const transformStream = new TransformStream({
+  const transformStream = new TransformStream<Uint8Array, Uint8Array>({
     transform(chunk, controller) {
       loaded += chunk.length;
       if (onProgress && total > 0) {
@@ -21,7 +28,7 @@ export const removeFirstLineFromCSV = (
       buffer += chunkText;
 
       const lines = buffer.split("\n");
-      buffer = lines.pop() || "";
+      buffer = lines.pop() ?? "";
 
       for (const line of lines) {
         if (!firstLineSkipped) {
@@ -44,7 +51,7 @@ export const removeFirstLineFromCSV = (
   return new Response(processedStream).blob().then((blob) => {
     const originalName = inputFile.name;
     const nameWithoutExtension = originalName.replace(/\.[^/.]+$/, "");
-    const extension = originalName.split(".").pop() || "";
+    const extension = originalName.split(".").pop() ?? "";
     const newFileName = `${nameWithoutExtension}_processed.${extension}`;
 
     return new File([blob], newFileName, {
@@ -65,14 +72,17 @@ export const readCsvHeader = async (
   let loaded = 0;
 
   while (!done) {
-    const { done: isDone, value } = await reader.read();
-    done = isDone;
-
-    if (done) {
-      break;
+    const readResult = await reader.read();
+    if (readResult.done) {
+      done = true;
+      continue;
     }
 
-    loaded += value?.length || 0;
+    const value = readResult.value;
+    if (value === undefined) {
+      throw new Error("CSV stream returned no data");
+    }
+    loaded += value.length;
     if (onRead) onRead(loaded);
 
     const chunk = decoder.decode(value, { stream: true });
@@ -80,7 +90,7 @@ export const readCsvHeader = async (
 
     if (newlineIndex !== -1) {
       header += chunk.slice(0, newlineIndex);
-      reader.cancel();
+      void reader.cancel();
       break;
     }
 
@@ -107,10 +117,17 @@ export const parseCSVv2 = async (
   let loaded = 0;
   const total = file.size;
 
-  // eslint-disable-next-line no-constant-condition
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
+  let done = false;
+  while (!done) {
+    const readResult = await reader.read();
+    if (readResult.done) {
+      done = true;
+      continue;
+    }
+    const value = readResult.value;
+    if (value === undefined) {
+      throw new Error("CSV stream returned no data");
+    }
     loaded += value.length;
     if (onProgress && total > 0) {
       onProgress((loaded / total) * 100.0);
@@ -118,7 +135,7 @@ export const parseCSVv2 = async (
     buffer += decoder.decode(value, { stream: true });
 
     const lines = buffer.split("\n");
-    buffer = lines.pop() || "";
+    buffer = lines.pop() ?? "";
 
     for (const line of lines) {
       if (!firstLineSkipped) {
@@ -159,26 +176,61 @@ export const parseCSVv3 = async (
     });
 
     const allRows: string[][] = [];
+    let workerIsActive = true;
 
-    worker.onmessage = (e) => {
-      if (e.data.type === "progress") {
-        if (onProgress) {
-          onProgress(e.data.data);
-        }
-      } else if (e.data.type === "chunk") {
-        allRows.push(...e.data.data);
-      } else if (e.data.type === "done") {
-        resolve({ data: allRows });
-        worker.terminate();
-      }
-    };
-
-    worker.onerror = (e) => {
-      reject(e);
+    const terminateWorker = (): void => {
+      if (!workerIsActive) return;
+      workerIsActive = false;
       worker.terminate();
     };
 
-    worker.postMessage({ file, skipFirstRow });
+    const rejectWorker = (error: Error): void => {
+      terminateWorker();
+      reject(error);
+    };
+
+    worker.onmessage = (event: MessageEvent<CsvParserWorkerResponse>): void => {
+      try {
+        switch (event.data.type) {
+          case "progress":
+            onProgress?.(event.data.percent);
+            return;
+          case "chunk":
+            allRows.push(...event.data.rows);
+            return;
+          case "done":
+            terminateWorker();
+            resolve({ data: allRows });
+            return;
+          case "error":
+            rejectWorker(new Error(event.data.error.message));
+            return;
+          default:
+            assertNever(event.data);
+        }
+      } catch (error) {
+        rejectWorker(
+          error instanceof Error
+            ? error
+            : new Error("CSV parser worker returned an invalid response"),
+        );
+      }
+    };
+
+    worker.onerror = (event: ErrorEvent): void => {
+      rejectWorker(new Error(event.message || "CSV parser worker failed"));
+    };
+
+    worker.onmessageerror = (): void => {
+      rejectWorker(new Error("CSV parser worker returned an unreadable response"));
+    };
+
+    const request: CsvParserWorkerRequest = { type: "parse", file, skipFirstRow };
+    try {
+      worker.postMessage(request);
+    } catch (error) {
+      rejectWorker(error instanceof Error ? error : new Error("Failed to start CSV parser worker"));
+    }
   });
 };
 
@@ -225,26 +277,59 @@ export const readCsvHeaderV2 = async (
     const worker = new Worker(new URL("./headerReader.worker.ts", import.meta.url), {
       type: "module",
     });
+    let workerIsActive = true;
 
-    worker.onmessage = (e) => {
-      if (e.data.type === "progress") {
-        if (onRead) {
-          onRead(e.data.data);
-        }
-      } else if (e.data.type === "done") {
-        resolve(e.data.data);
-        worker.terminate();
-      } else if (e.data.type === "error") {
-        reject(new Error(e.data.data));
-        worker.terminate();
-      }
-    };
-
-    worker.onerror = (e) => {
-      reject(e);
+    const terminateWorker = (): void => {
+      if (!workerIsActive) return;
+      workerIsActive = false;
       worker.terminate();
     };
 
-    worker.postMessage({ file });
+    const rejectWorker = (error: Error): void => {
+      terminateWorker();
+      reject(error);
+    };
+
+    worker.onmessage = (event: MessageEvent<HeaderReaderWorkerResponse>): void => {
+      try {
+        switch (event.data.type) {
+          case "progress":
+            onRead?.(event.data.bytesRead);
+            return;
+          case "done":
+            terminateWorker();
+            resolve(event.data.fields);
+            return;
+          case "error":
+            rejectWorker(new Error(event.data.error.message));
+            return;
+          default:
+            assertNever(event.data);
+        }
+      } catch (error) {
+        rejectWorker(
+          error instanceof Error
+            ? error
+            : new Error("CSV header reader worker returned an invalid response"),
+        );
+      }
+    };
+
+    worker.onerror = (event: ErrorEvent): void => {
+      rejectWorker(new Error(event.message || "CSV header reader worker failed"));
+    };
+
+    worker.onmessageerror = (): void => {
+      rejectWorker(new Error("CSV header reader worker returned an unreadable response"));
+    };
+
+    const request: HeaderReaderWorkerRequest = { type: "read", file };
+    try {
+      worker.postMessage(request);
+    } catch (error) {
+      rejectWorker(
+        error instanceof Error ? error : new Error("Failed to start CSV header reader worker"),
+      );
+    }
   });
 };

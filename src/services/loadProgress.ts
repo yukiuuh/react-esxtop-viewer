@@ -1,12 +1,12 @@
 export type LoadStage = "detect" | "read-header" | "build-tree" | "trim-header" | "parse-data";
 
 export interface LoadProgressEvent {
-  fileName: string;
-  stage: LoadStage;
-  message: string;
-  percent?: number;
-  bytesRead?: number;
-  totalBytes?: number;
+  readonly fileName: string;
+  readonly stage: LoadStage;
+  readonly message: string;
+  readonly percent?: number;
+  readonly bytesRead?: number;
+  readonly totalBytes?: number;
 }
 
 export const formatLoadProgress = (event: LoadProgressEvent): string => {

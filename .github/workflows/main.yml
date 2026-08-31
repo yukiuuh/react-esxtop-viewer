@@ -54,14 +54,14 @@ jobs:
                 /home/node/.cache/yarn
             ' _ "${CONTAINER_UID}" "${CONTAINER_GID}"
 
-      - name: Audit current type holes
+      - name: Enforce zero type holes
         if: ${{ always() && steps.docker_image.outcome == 'success' }}
         run: |
           docker compose run --rm \
             --user "${CONTAINER_UID}:${CONTAINER_GID}" \
             -e CI=1 \
             workspace yarn check:type-holes \
-            --mode audit \
+            --mode enforce \
             --output artifacts/perf/type-holes.json
 
       - name: Typecheck

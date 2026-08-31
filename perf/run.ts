@@ -4,7 +4,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { chromium, type Browser } from "@playwright/test";
-import { auditTypeHoles } from "../scripts/check-type-holes";
+import { auditTypeHoles, shouldFailTypeHoleAudit } from "../scripts/check-type-holes";
 import {
   computeRealDataFingerprint,
   type RealDataFingerprint,
@@ -31,6 +31,7 @@ import {
   type PerfRunReport,
   type PerfScenarioId,
   type PerfScenarioReport,
+  type TypeHoleAuditReport,
 } from "./types";
 
 const DEFAULT_BASE_URL = "http://127.0.0.1:4173";
@@ -53,6 +54,15 @@ interface CliOptions {
 }
 
 interface EnvironmentTemplate extends PerfEnvironment {}
+
+export const assertEnforcedTypeHoleAudit = (report: TypeHoleAuditReport): void => {
+  if (report.mode !== "enforce") {
+    throw new Error("Performance runs require type-hole enforcement");
+  }
+  if (shouldFailTypeHoleAudit(report)) {
+    throw new Error(`Performance run blocked by ${report.findingCount} type holes`);
+  }
+};
 
 const readArgument = (args: readonly string[], name: string): string | null => {
   const index = args.indexOf(name);
@@ -85,7 +95,7 @@ const parseOptions = (args: readonly string[]): CliOptions => {
     throw new Error(`Unsupported scenario list: ${scenarioIds.join(",")}`);
   }
 
-  const requestedBaseURL = process.env.PERF_BASE_URL?.trim();
+  const requestedBaseURL = process.env["PERF_BASE_URL"]?.trim();
   if (requestedBaseURL) {
     throw new Error(
       "PERF_BASE_URL is not supported: measured reports must use the locally built production artifact",
@@ -96,7 +106,7 @@ const parseOptions = (args: readonly string[]): CliOptions => {
     outputPath: readArgument(args, "--output") ?? ".perf/after.json",
     baseURL: DEFAULT_BASE_URL,
     budgetProfile: requestedProfile,
-    smoke: args.includes("--smoke") || process.env.PERF_SMOKE === "1",
+    smoke: args.includes("--smoke") || process.env["PERF_SMOKE"] === "1",
     scenarioIds,
   };
 };
@@ -455,6 +465,8 @@ export const resolveRevision = async (
 
 const main = async (): Promise<void> => {
   const options = parseOptions(process.argv.slice(2));
+  const typeHoleAudit = await auditTypeHoles({ rootDirectory: process.cwd(), mode: "enforce" });
+  assertEnforcedTypeHoleAudit(typeHoleAudit);
   const expected = await readJson<RealDataFingerprint>("testdata/real/expected.json");
   const actualFingerprint = await computeRealDataFingerprint("testdata/real/esxtop_sample.csv");
   if (JSON.stringify(actualFingerprint) !== JSON.stringify(expected)) {
@@ -546,7 +558,7 @@ const main = async (): Promise<void> => {
         budgetProfile: options.budgetProfile,
       },
       scenarios,
-      typeHoleAudit: await auditTypeHoles({ rootDirectory: process.cwd(), mode: "audit" }),
+      typeHoleAudit,
     };
 
     await writePerfReport(report, options.outputPath);

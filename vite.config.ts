@@ -1,12 +1,10 @@
 import { defineConfig } from "vite-plus";
 import react from "@vitejs/plugin-react";
-import { readFileSync } from "fs";
+import packageJson from "./package.json" with { type: "json" };
 
-// package.jsonを読み込んでバージョンを取得
-const packageJson = JSON.parse(readFileSync("./package.json", "utf-8"));
 const appVersion = packageJson.version;
 
-const basePath = process.env.BASE_PATH;
+const basePath = process.env["BASE_PATH"];
 
 // https://vitejs.dev/config/
 export default defineConfig({
@@ -24,5 +22,17 @@ export default defineConfig({
   },
   lint: {
     ignorePatterns: ["dist/**", "src-tauri/gen/**"],
+    options: {
+      typeAware: true,
+    },
+    rules: {
+      "typescript/no-explicit-any": "error",
+      "typescript/ban-ts-comment": "error",
+      "typescript/no-unsafe-assignment": "error",
+      "typescript/no-unsafe-argument": "error",
+      "typescript/no-unsafe-call": "error",
+      "typescript/no-unsafe-member-access": "error",
+      "typescript/no-unsafe-return": "error",
+    },
   },
 });

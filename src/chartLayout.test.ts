@@ -1,5 +1,10 @@
 import { describe, expect, test } from "vite-plus/test";
-import { applyRelayoutToChartLayout, createBaseChartLayout, mergeChartLayout } from "./chartLayout";
+import {
+  applyRelayoutToChartLayout,
+  createBaseChartLayout,
+  mergeChartLayout,
+  normalizeRelayoutEvent,
+} from "./chartLayout";
 
 describe("chartLayout helpers", () => {
   test("mergeChartLayout preserves user zoom ranges while refreshing base props", () => {
@@ -20,10 +25,10 @@ describe("chartLayout helpers", () => {
 
   test("applyRelayoutToChartLayout stores zoomed ranges", () => {
     const updated = applyRelayoutToChartLayout(createBaseChartLayout("CPU"), {
-      "xaxis.range[0]": 100,
-      "xaxis.range[1]": 200,
-      "yaxis.range[0]": 0,
-      "yaxis.range[1]": 50,
+      xRangeStart: 100,
+      xRangeEnd: 200,
+      yRangeStart: 0,
+      yRangeEnd: 50,
     });
 
     expect(updated.xaxis?.range).toEqual([100, 200]);
@@ -38,10 +43,24 @@ describe("chartLayout helpers", () => {
         ...createBaseChartLayout("CPU"),
         xaxis: { range: [1, 2], autorange: false },
       },
-      { "xaxis.autorange": true },
+      { xAutorange: true },
     );
 
     expect(updated.xaxis?.autorange).toBe(true);
     expect(updated.xaxis?.range).toBeUndefined();
+  });
+
+  test("normalizeRelayoutEvent exposes only supported axis changes", () => {
+    expect(
+      normalizeRelayoutEvent({
+        "xaxis.range[0]": "2024-01-01T00:00:00Z",
+        "xaxis.range[1]": "2024-01-01T01:00:00Z",
+        "yaxis.autorange": true,
+      }),
+    ).toEqual({
+      xRangeStart: "2024-01-01T00:00:00Z",
+      xRangeEnd: "2024-01-01T01:00:00Z",
+      yAutorange: true,
+    });
   });
 });

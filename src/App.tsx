@@ -122,7 +122,7 @@ const App: React.FC = () => {
   const performanceChartRef = useRef<PerformanceChartHandle>(null);
   const metricBrowserRef = useRef<MultiFileMetricBrowserHandle>(null);
   const metricViewPerf = useMetricViewPerf();
-  const handleFileChange = useFileLoadSession(dispatch, metricViewPerf.reset);
+  const handleFileChange = useFileLoadSession(dispatch, () => metricViewPerf.reset());
 
   const currentMetricField = useMemo(
     () => getDatasetMetricFields(state.datasets[state.selectedDatasetIndex]),

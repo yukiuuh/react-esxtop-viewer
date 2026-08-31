@@ -1,9 +1,8 @@
 import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState, memo } from "react";
 import Plotly from "plotly.js-dist-min";
 import createPlotlyComponentModule from "react-plotly.js/factory.js";
-import { Layout, Data } from "plotly.js";
-import { TreeNode } from "./TreeNode";
-import { MetricColumn } from "./models/dataset";
+import type { TreeNode } from "./TreeNode";
+import type { MetricColumn } from "./models/dataset";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
 import { isTauri } from "@tauri-apps/api/core";
@@ -15,7 +14,13 @@ import {
   reconcileLegendSettings,
 } from "./chartSeries";
 import type { LegendSetting } from "./chartSeries";
-import { applyRelayoutToChartLayout, createBaseChartLayout, mergeChartLayout } from "./chartLayout";
+import {
+  applyRelayoutToChartLayout,
+  createBaseChartLayout,
+  mergeChartLayout,
+  normalizeRelayoutEvent,
+} from "./chartLayout";
+import type { ChartLayout } from "./chartLayout";
 import {
   activePerfDatasetId,
   activePerfSessionId,
@@ -36,8 +41,8 @@ export type { LegendSetting };
 
 type Props = {
   node: TreeNode;
-  metricColumns: MetricColumn[];
-  metricField: string[];
+  metricColumns: readonly MetricColumn[];
+  metricField: readonly string[];
   splitPosition: number;
   renderMeasurementToken?: number;
   onRenderMeasured?: (stats: { token: number; seriesCount: number; pointCount: number }) => void;
@@ -48,6 +53,11 @@ export interface PerformanceChartHandle {
 }
 
 const chartDivId = "plotlyChart";
+
+const activeDatasetContext = () => {
+  const datasetId = activePerfDatasetId();
+  return datasetId === undefined ? {} : { datasetId };
+};
 
 const PerformanceChart = memo(
   forwardRef<PerformanceChartHandle, Props>((props, ref) => {
@@ -99,12 +109,12 @@ const PerformanceChart = memo(
           });
           recordPerfDuration("chart.export", exportStartedAtMs, {
             sessionId: activePerfSessionId(),
-            datasetId: activePerfDatasetId(),
+            ...activeDatasetContext(),
           });
           perfCollector.checkpoint({
             checkpoint: "chart.export",
             sessionId: activePerfSessionId(),
-            datasetId: activePerfDatasetId(),
+            ...activeDatasetContext(),
           });
         } catch (error) {
           const message = error instanceof Error ? error.message : "Chart export failed";
@@ -140,7 +150,7 @@ const PerformanceChart = memo(
       const series = buildBaseSeries(node, metricColumns);
       recordPerfDuration("chart.buildSeries", startedAtMs, {
         sessionId: activePerfSessionId(),
-        datasetId: activePerfDatasetId(),
+        ...activeDatasetContext(),
         seriesCount: series.length,
       });
       return series;
@@ -148,7 +158,7 @@ const PerformanceChart = memo(
     const defaultLegendSettings = useMemo(() => buildLegendSettings(baseSeries), [baseSeries]);
     const [legendSettings, setLegendSettings] = useState<LegendSetting[]>(defaultLegendSettings);
     const baseLayout = useMemo(() => createBaseChartLayout(title), [title]);
-    const [layout, setLayout] = useState<Partial<Layout>>(baseLayout);
+    const [layout, setLayout] = useState<ChartLayout>(baseLayout);
 
     useEffect(() => {
       setLegendSettings((previousSettings) =>
@@ -202,7 +212,7 @@ const PerformanceChart = memo(
       <Plot
         divId={chartDivId}
         style={{ width: "100%", height: "100%" }}
-        data={selectedData as Data[]}
+        data={selectedData}
         layout={layout}
         config={{ responsive: true, modeBarButtonsToRemove: ["toImage"] }}
         useResizeHandler
@@ -216,36 +226,26 @@ const PerformanceChart = memo(
           measuredAfterPlotToken.current = renderMeasurementToken;
           recordPerfDuration("chart.afterPlot", chartStartedAtMs.current, {
             sessionId: activePerfSessionId(),
-            datasetId: activePerfDatasetId(),
+            ...activeDatasetContext(),
             seriesCount: selectedData.length,
             pointCount,
           });
           perfCollector.checkpoint({
             checkpoint: "chart.afterPlot",
             sessionId: activePerfSessionId(),
-            datasetId: activePerfDatasetId(),
+            ...activeDatasetContext(),
           });
           perfCollector.endScope("chart", activePerfSessionId());
         }}
-        onUpdate={(f) => {
-          const nextLegendSettings =
-            f.data?.map((d) => {
-              return {
-                name: d.name || "",
-                /* @ts-expect-error d.visible */
-                visible: d.visible == undefined || d.visible == true,
-              };
-            }) || [];
+        onUpdate={(figure) => {
+          const nextLegendSettings = buildLegendSettings(figure.data);
           if (JSON.stringify(nextLegendSettings) != JSON.stringify(legendSettings)) {
             setLegendSettings(nextLegendSettings);
           }
         }}
         onRelayout={(event) => {
           setLayout((previousLayout) =>
-            applyRelayoutToChartLayout(
-              previousLayout as Partial<Layout>,
-              event as Record<string, unknown>,
-            ),
+            applyRelayoutToChartLayout(previousLayout, normalizeRelayoutEvent(event)),
           );
         }}
       />

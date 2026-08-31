@@ -7,8 +7,8 @@ export default defineConfig({
   testDir: "./tests",
   outputDir: "./artifacts/playwright",
   fullyParallel: false,
-  forbidOnly: Boolean(process.env.CI),
-  retries: process.env.CI ? 1 : 0,
+  forbidOnly: Boolean(process.env["CI"]),
+  retries: process.env["CI"] ? 1 : 0,
   workers: 1,
   timeout: 10 * 60 * 1000,
   expect: {

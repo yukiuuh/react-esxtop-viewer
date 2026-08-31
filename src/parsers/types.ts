@@ -1,12 +1,12 @@
-import { Datum } from "plotly.js";
-import { TreeNode } from "../TreeNode";
-import { buildMetricColumnStore, Dataset, DatasetFormat } from "../models/dataset";
-import { LoadProgressEvent } from "../services/loadProgress";
+import type { TreeNode } from "../TreeNode";
+import { buildMetricColumnStore } from "../models/dataset";
+import type { Dataset, DatasetFormat, MetricRow } from "../models/dataset";
+import type { LoadProgressEvent } from "../services/loadProgress";
 
 export interface ParsedMetricData {
-  fields: string[];
-  fieldTree: TreeNode;
-  rows: Datum[][];
+  readonly fields: readonly string[];
+  readonly fieldTree: TreeNode;
+  readonly rows: readonly MetricRow[];
 }
 
 export interface FileParser {

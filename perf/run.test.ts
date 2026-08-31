@@ -2,7 +2,8 @@ import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, test } from "vite-plus/test";
-import { hashBuildArtifact, resolveRevision } from "./run";
+import { assertEnforcedTypeHoleAudit, hashBuildArtifact, resolveRevision } from "./run";
+import type { TypeHoleAuditReport } from "./types";
 
 const temporaryDirectories: string[] = [];
 
@@ -19,6 +20,30 @@ const createTemporaryRoot = async (): Promise<string> => {
   temporaryDirectories.push(directory);
   return directory;
 };
+
+const zeroTypeHoleReport = (mode: TypeHoleAuditReport["mode"]): TypeHoleAuditReport => ({
+  generatedAt: "2026-08-31T00:00:00.000Z",
+  mode,
+  scannedFileCount: 1,
+  findingCount: 0,
+  counts: [],
+  findings: [],
+});
+
+describe("performance type-hole gate", () => {
+  test("accepts only a zero-finding enforce report", () => {
+    expect(() => assertEnforcedTypeHoleAudit(zeroTypeHoleReport("enforce"))).not.toThrow();
+    expect(() => assertEnforcedTypeHoleAudit(zeroTypeHoleReport("audit"))).toThrow(
+      "require type-hole enforcement",
+    );
+    expect(() =>
+      assertEnforcedTypeHoleAudit({
+        ...zeroTypeHoleReport("enforce"),
+        findingCount: 1,
+      }),
+    ).toThrow("blocked by 1 type holes");
+  });
+});
 
 describe("performance report revision resolution", () => {
   test("prefers an explicit PERF_REVISION value", async () => {

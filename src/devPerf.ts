@@ -34,12 +34,6 @@ export type MetricViewMetric = {
   renderedAt: string;
 };
 
-type MemoryMeasurement = {
-  usedJsHeapSize: number;
-  totalJsHeapSize: number;
-  jsHeapSizeLimit: number;
-};
-
 export const isDevPerfEnabled = () => import.meta.env.DEV;
 
 export const roundMs = (value: number): number => Math.round(value * 10) / 10;
@@ -146,17 +140,8 @@ export const logMetricViewPerfToConsole = (
   console.groupEnd();
 };
 
-const getMemoryMeasurement = (): MemoryMeasurement | null => {
-  const performanceWithMemory = performance as Performance & {
-    memory?: MemoryMeasurement;
-  };
-
-  if (!performanceWithMemory.memory) {
-    return null;
-  }
-
-  return performanceWithMemory.memory;
-};
+const getMemoryMeasurement = (): NonNullable<Performance["memory"]> | null =>
+  performance.memory ?? null;
 
 export const logMemorySnapshotToConsole = (label: string) => {
   if (!isDevPerfEnabled()) {
@@ -171,8 +156,8 @@ export const logMemorySnapshotToConsole = (label: string) => {
   console.table([
     {
       label,
-      usedHeap: formatBytes(memory.usedJsHeapSize),
-      totalHeap: formatBytes(memory.totalJsHeapSize),
+      usedHeap: formatBytes(memory.usedJSHeapSize),
+      totalHeap: formatBytes(memory.totalJSHeapSize),
       heapLimit: formatBytes(memory.jsHeapSizeLimit),
     },
   ]);

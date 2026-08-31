@@ -69,6 +69,7 @@ export const computeEsxtopFieldTree = (
         }
 
         if (
+          category !== undefined &&
           ["Virtual Disk", "Network Port", "Interrupt Cookie", "Physical Disk"].includes(category)
         ) {
           return splitAtFirstColon(segment);

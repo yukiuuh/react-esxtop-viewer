@@ -8,7 +8,7 @@
     "dev": "vp dev",
     "build": "tsc && vp build",
     "typecheck": "tsc --noEmit",
-    "check:type-holes": "tsx scripts/check-type-holes.ts",
+    "check:type-holes": "tsx scripts/check-type-holes.ts --mode enforce",
     "test:unit": "vp test",
     "fixture:update": "tsx scripts/update-real-fixture.ts",
     "verify:real": "playwright test tests/real-data.spec.ts --workers=1",

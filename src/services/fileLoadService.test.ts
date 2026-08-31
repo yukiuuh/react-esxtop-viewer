@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import { TreeNode } from "../TreeNode";
 import { LoadProgressEvent } from "./loadProgress";
-import { loadFiles } from "./fileLoadService";
+import { FileLoadError, loadFiles } from "./fileLoadService";
 
 const createTree = (): TreeNode => ({
   id: "root",
@@ -74,5 +74,34 @@ describe("loadFiles", () => {
         }),
       ]),
     );
+  });
+
+  test("wraps parser failures with their typed load metric", async () => {
+    const parser = {
+      format: "esxtop" as const,
+      canParse: () => true,
+      parse: () => Promise.reject(new Error("broken CSV")),
+    };
+
+    try {
+      await loadFiles([new File(["bad"], "broken.csv", { type: "text/csv" })], {
+        parsers: [parser],
+      });
+      throw new Error("Expected loadFiles to reject");
+    } catch (error) {
+      expect(error).toBeInstanceOf(FileLoadError);
+      if (!(error instanceof FileLoadError)) {
+        throw error;
+      }
+
+      expect(error.message).toBe("broken CSV");
+      expect(error.originalError.message).toBe("broken CSV");
+      expect(error.metric).toMatchObject({
+        fileName: "broken.csv",
+        fileSize: 3,
+        status: "error",
+        errorMessage: "broken CSV",
+      });
+    }
   });
 });

@@ -71,10 +71,12 @@ combines every rule and is intended for a cumulative comparison against
 Load and Plotly values are medians. Peak heap, maximum long task, and retained heap are maxima.
 Durations are milliseconds and heap values are bytes.
 
-| Commit                                                      | Fixture        | Load median | Peak heap | Max long task | Leaf after-plot | Group after-plot | Retained heap |
-| ----------------------------------------------------------- | -------------- | ----------: | --------: | ------------: | --------------: | ---------------: | ------------: |
-| `test(perf): establish real-data verification and baseline` | `aed77252812e` |    19700.60 | 416001756 |          7897 |         1471.75 |          1706.55 |     168820564 |
+| Commit                                                              | Fixture        | Load median | Peak heap | Max long task | Leaf after-plot | Group after-plot | Retained heap |
+| ------------------------------------------------------------------- | -------------- | ----------: | --------: | ------------: | --------------: | ---------------: | ------------: |
+| `test(perf): establish real-data verification and baseline`         | `aed77252812e` |    19700.60 | 416001756 |          7897 |         1471.75 |          1706.55 |     168820564 |
+| `refactor(types): eliminate type holes and define exact boundaries` | `aed77252812e` |    18461.30 | 404653042 |          7725 |         1286.55 |          1547.20 |     168825295 |
 
-The machine-readable baseline contains every R1-R9 metric and all raw samples. The initial and
-previous baseline files have SHA-256
-`aa41934b805d25d235ca33e39f4a757c62d86d802dc9512af7cfbad4f6b33a68`.
+The machine-readable baseline contains every R1-R9 metric and all raw samples. The immutable
+initial baseline SHA-256 is
+`aa41934b805d25d235ca33e39f4a757c62d86d802dc9512af7cfbad4f6b33a68`; the previous baseline
+SHA-256 is `829fa18ae6ea4cfc3c28fc30ecc341e72e8afd0fd60e5d2a65dc89de2f9e75a8`.

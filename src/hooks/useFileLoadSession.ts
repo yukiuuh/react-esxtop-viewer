@@ -1,5 +1,5 @@
 import { Dispatch } from "react";
-import { FileLoadMetric, logMemorySnapshotToConsole, logPerfSessionToConsole } from "../devPerf";
+import { logMemorySnapshotToConsole, logPerfSessionToConsole } from "../devPerf";
 import { Dataset } from "../models/dataset";
 import {
   activePerfSessionId,
@@ -8,7 +8,7 @@ import {
   recordPerfDuration,
 } from "../perf/collector";
 import { formatLoadProgress } from "../services/loadProgress";
-import { loadFiles } from "../services/fileLoadService";
+import { FileLoadError, loadFiles } from "../services/fileLoadService";
 
 type FileLoadAction =
   | { type: "set-loading-message"; loadingMessage: string }
@@ -90,12 +90,11 @@ export const useFileLoadSession = (
       console.error("File processing failed:", error);
       perfCollector.recordError(error instanceof Error ? error.message : "File processing failed");
       dispatch({ type: "load-failed" });
-      const failedMetric = (error as Error & { __perfMetric?: FileLoadMetric }).__perfMetric;
-      if (failedMetric) {
+      if (error instanceof FileLoadError) {
         logPerfSessionToConsole({
           startedAt,
           totalDurationMs: performance.now() - sessionStart,
-          files: [failedMetric],
+          files: [error.metric],
         });
       }
     } finally {

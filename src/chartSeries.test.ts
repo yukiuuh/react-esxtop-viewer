@@ -91,6 +91,18 @@ describe("chartSeries helpers", () => {
     expect(visible[1]?.visible).toBe("legendonly");
   });
 
+  test("buildLegendSettings treats Plotly legend-only traces as hidden", () => {
+    expect(
+      buildLegendSettings([
+        { name: "Usage", visible: true },
+        { name: "Ready", visible: "legendonly" },
+      ]),
+    ).toEqual([
+      { name: "Usage", visible: true },
+      { name: "Ready", visible: false },
+    ]);
+  });
+
   test("reconcileLegendSettings preserves selection for the same series list", () => {
     const previousSettings = [
       { name: "Usage", visible: true },
