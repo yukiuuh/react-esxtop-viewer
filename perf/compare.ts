@@ -67,6 +67,34 @@ export const STANDARD_BUDGET_RULES = [
     maxPercent: 5,
   },
   {
+    id: "standard-r3-split-position-commit-maximum",
+    description: "R3 commits exactly one split position in every run",
+    kind: "exact-value",
+    actual: currentReference("R3", "split.positionCommit.count", "max"),
+    expectedValue: 1,
+  },
+  {
+    id: "standard-r3-split-position-commit-minimum",
+    description: "R3 never omits its split-position commit",
+    kind: "exact-value",
+    actual: currentReference("R3", "split.positionCommit.count", "min"),
+    expectedValue: 1,
+  },
+  {
+    id: "standard-r3-chart-resize-maximum",
+    description: "R3 performs exactly one chart resize in every run",
+    kind: "exact-value",
+    actual: currentReference("R3", "chart.resize.count", "max"),
+    expectedValue: 1,
+  },
+  {
+    id: "standard-r3-chart-resize-minimum",
+    description: "R3 never omits its chart resize",
+    kind: "exact-value",
+    actual: currentReference("R3", "chart.resize.count", "min"),
+    expectedValue: 1,
+  },
+  {
     id: "standard-r4-after-plot",
     description: "R4 after-plot median regression is at most 5%",
     kind: "max-regression-percent",
@@ -89,6 +117,28 @@ export const STANDARD_BUDGET_RULES = [
     baseline: baseReference("R7", "heap.retained.bytes", "max"),
     current: currentReference("R7", "heap.retained.bytes", "max"),
     maxPercent: 5,
+  },
+  {
+    id: "standard-r8-listeners-per-instance",
+    description: "R8 chart listener counts equal chart instance counts for every run",
+    kind: "equal-samples",
+    left: {
+      report: "current",
+      scenario: "R8",
+      metric: "chart.listener.count",
+    },
+    right: {
+      report: "current",
+      scenario: "R8",
+      metric: "chart.instance.count",
+    },
+  },
+  {
+    id: "standard-r8-listeners-released",
+    description: "R8 leaves no chart listeners after clear",
+    kind: "exact-value",
+    actual: currentReference("R8", "chart.listener.remaining.count", "max"),
+    expectedValue: 0,
   },
 ] satisfies readonly PerfBudgetRule[];
 

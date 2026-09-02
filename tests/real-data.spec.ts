@@ -13,6 +13,171 @@ const SMALL_ESXTOP_CSV = Buffer.from(
   ['"Timestamp","\\Host\\CPU\\Usage(%)"', '"01/01/2024 00:00:00","1"', ""].join("\n"),
 );
 
+test.describe("split pane interaction", () => {
+  test("keeps pointer and keyboard resizing deterministic and accessible", async ({ page }) => {
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(() => Boolean(window.__ESXTOP_PERF__));
+
+    const splitPane = page.getByTestId("split-pane");
+    const separator = page.getByTestId("split-pane-separator");
+    await expect(splitPane).toBeVisible();
+    await expect(separator).toBeVisible();
+    await expect(separator).toHaveAttribute("role", "separator");
+    await expect(separator).toHaveAccessibleName("Resize metric browser and chart");
+    await expect(separator).toHaveAttribute("aria-orientation", "vertical");
+    await expect(separator).toHaveAttribute("aria-valuemin", "10");
+    await expect(separator).toHaveAttribute("aria-valuemax", "90");
+    await expect(separator).toHaveAttribute("aria-valuenow", "20");
+    await expect(separator).toHaveAttribute("tabindex", "0");
+    await expect
+      .poll(() => separator.evaluate((element) => getComputedStyle(element).touchAction))
+      .toBe("none");
+
+    await separator.focus();
+    await separator.press("ArrowRight");
+    await expect(separator).toHaveAttribute("aria-valuenow", "21");
+    await separator.press("ArrowLeft");
+    await expect(separator).toHaveAttribute("aria-valuenow", "20");
+    await separator.press("Home");
+    await expect(separator).toHaveAttribute("aria-valuenow", "10");
+    await separator.press("ArrowLeft");
+    await expect(separator).toHaveAttribute("aria-valuenow", "10");
+    await separator.press("End");
+    await expect(separator).toHaveAttribute("aria-valuenow", "90");
+    await separator.press("ArrowRight");
+    await expect(separator).toHaveAttribute("aria-valuenow", "90");
+
+    // Leave room on both sides so a captured pointer can move well outside the handle.
+    await separator.press("Home");
+    await separator.press("ArrowRight");
+    await expect(separator).toHaveAttribute("aria-valuenow", "11");
+
+    const splitCommitCount = () =>
+      page.evaluate(
+        () =>
+          window.__ESXTOP_PERF__?.snapshot().diagnostics.splitPositionCommitCount ?? -1,
+      );
+    const rememberCapturedPointer = async (): Promise<void> => {
+      await separator.evaluate((element) => {
+        delete element.dataset["e2eCapturedPointerId"];
+        element.addEventListener(
+          "gotpointercapture",
+          (event) => {
+            element.dataset["e2eCapturedPointerId"] = String(
+              (event as PointerEvent).pointerId,
+            );
+          },
+          { once: true },
+        );
+      });
+    };
+    const capturedPointerId = () =>
+      separator.evaluate((element) => {
+        const value = element.dataset["e2eCapturedPointerId"];
+        if (value === undefined) return null;
+        const pointerId = Number.parseInt(value, 10);
+        return element.hasPointerCapture(pointerId) ? pointerId : null;
+      });
+
+    await page.evaluate(() => {
+      document.body.style.userSelect = "text";
+      window.__ESXTOP_PERF__?.reset("e2e-split-no-move-pointer-up");
+    });
+    const noMoveSeparatorBox = await separator.boundingBox();
+    expect(noMoveSeparatorBox).not.toBeNull();
+    if (!noMoveSeparatorBox) throw new Error("Split pane separator is not laid out");
+
+    await page.mouse.move(
+      noMoveSeparatorBox.x + noMoveSeparatorBox.width / 2,
+      noMoveSeparatorBox.y + noMoveSeparatorBox.height / 2,
+    );
+    await page.mouse.down();
+    await expect.poll(() => page.evaluate(() => document.body.style.userSelect)).toBe("none");
+    expect(await splitCommitCount()).toBe(0);
+    await page.mouse.up();
+    await expect(separator).toHaveAttribute("aria-valuenow", "11");
+    await expect.poll(splitCommitCount).toBe(1);
+    await expect.poll(() => page.evaluate(() => document.body.style.userSelect)).toBe("text");
+    await expect.poll(capturedPointerId).toBeNull();
+
+    await page.evaluate(() => {
+      document.body.style.userSelect = "text";
+      window.__ESXTOP_PERF__?.reset("e2e-split-pointer-up");
+    });
+    expect(await splitCommitCount()).toBe(0);
+    await rememberCapturedPointer();
+
+    const initialSeparatorBox = await separator.boundingBox();
+    const splitPaneBox = await splitPane.boundingBox();
+    expect(initialSeparatorBox).not.toBeNull();
+    expect(splitPaneBox).not.toBeNull();
+    if (!initialSeparatorBox || !splitPaneBox) throw new Error("Split pane is not laid out");
+
+    await page.mouse.move(
+      initialSeparatorBox.x + initialSeparatorBox.width / 2,
+      initialSeparatorBox.y + initialSeparatorBox.height / 2,
+    );
+    await page.mouse.down();
+    await expect.poll(() => page.evaluate(() => document.body.style.userSelect)).toBe("none");
+    expect(await splitCommitCount()).toBe(0);
+
+    await page.mouse.move(
+      splitPaneBox.x + splitPaneBox.width - 1,
+      initialSeparatorBox.y + initialSeparatorBox.height / 2,
+    );
+    await expect(separator).toHaveAttribute("aria-valuenow", "90");
+    await expect.poll(capturedPointerId).not.toBeNull();
+    expect(await splitCommitCount()).toBe(0);
+
+    await page.mouse.up();
+    await expect.poll(splitCommitCount).toBe(1);
+    await expect.poll(() => page.evaluate(() => document.body.style.userSelect)).toBe("text");
+    await expect.poll(capturedPointerId).toBeNull();
+
+    await page.evaluate(() => window.__ESXTOP_PERF__?.reset("e2e-split-pointer-cancel"));
+    expect(await splitCommitCount()).toBe(0);
+    await rememberCapturedPointer();
+
+    const movedSeparatorBox = await separator.boundingBox();
+    expect(movedSeparatorBox).not.toBeNull();
+    if (!movedSeparatorBox) throw new Error("Split pane separator is not laid out");
+
+    await page.mouse.move(
+      movedSeparatorBox.x + movedSeparatorBox.width / 2,
+      movedSeparatorBox.y + movedSeparatorBox.height / 2,
+    );
+    await page.mouse.down();
+    await page.mouse.move(
+      splitPaneBox.x + 1,
+      movedSeparatorBox.y + movedSeparatorBox.height / 2,
+    );
+    await expect(separator).toHaveAttribute("aria-valuenow", "10");
+    await expect.poll(capturedPointerId).not.toBeNull();
+    expect(await splitCommitCount()).toBe(0);
+
+    await separator.evaluate((element) => {
+      const pointerId = Number.parseInt(element.dataset["e2eCapturedPointerId"] ?? "", 10);
+      if (!Number.isFinite(pointerId)) throw new Error("Captured pointer ID is unavailable");
+      element.dispatchEvent(
+        new PointerEvent("pointercancel", {
+          bubbles: true,
+          isPrimary: true,
+          pointerId,
+          pointerType: "mouse",
+        }),
+      );
+    });
+    await expect.poll(splitCommitCount).toBe(1);
+    await expect.poll(() => page.evaluate(() => document.body.style.userSelect)).toBe("text");
+    await expect.poll(capturedPointerId).toBeNull();
+
+    // The physical button release may still produce pointerup; it must not commit again.
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    expect(await splitCommitCount()).toBe(1);
+  });
+});
+
 test.describe("real esxtop fixture", () => {
   let actualFingerprint: RealDataFingerprint;
   let expectedFingerprint: RealDataFingerprint;

@@ -210,6 +210,10 @@ export const metricsFromSnapshot = (
   upsertMetric(metrics, metric("chart.resize.count", snapshot.diagnostics.chartResizeCount));
   upsertMetric(
     metrics,
+    metric("split.positionCommit.count", snapshot.diagnostics.splitPositionCommitCount),
+  );
+  upsertMetric(
+    metrics,
     metric(
       "chart.series.count",
       finalAfterPlotSample?.seriesCount ?? 0,
@@ -346,6 +350,63 @@ const selectMetric = async (page: Page, kind: "leaf" | "group"): Promise<void> =
     undefined,
     { timeout: SCENARIO_TIMEOUT_MS },
   );
+};
+
+const settleAnimationFrames = async (page: Page): Promise<void> => {
+  await page.evaluate(
+    () =>
+      new Promise<void>((resolve) => {
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()));
+      }),
+  );
+};
+
+const dragSplitPaneFromInitialPosition = async (page: Page): Promise<void> => {
+  const separator = page.getByTestId("split-pane-separator");
+  const geometry = await separator.evaluate((element) => {
+    const container = element.parentElement;
+    if (container === null) return null;
+    const separatorRect = element.getBoundingClientRect();
+    const containerRect = container.getBoundingClientRect();
+    return {
+      startX: separatorRect.left + separatorRect.width / 2,
+      targetX: containerRect.left + containerRect.width * 0.25,
+      y: separatorRect.top + separatorRect.height / 2,
+    };
+  });
+  if (geometry === null) throw new Error("R3 split-pane separator has no container");
+
+  await page.mouse.move(geometry.startX, geometry.y);
+  await page.mouse.down();
+  await page.mouse.move(geometry.targetX, geometry.y);
+  await page.mouse.up();
+
+  await page.waitForFunction(
+    () => {
+      const diagnostics = window.__ESXTOP_PERF__?.snapshot().diagnostics;
+      return Boolean(
+        diagnostics &&
+          diagnostics.splitPositionCommitCount >= 1 &&
+          diagnostics.chartResizeCount >= 1,
+      );
+    },
+    undefined,
+    { timeout: SCENARIO_TIMEOUT_MS },
+  );
+  await settleAnimationFrames(page);
+};
+
+export const assertR3SplitInteraction = (snapshot: PerfCollectorSnapshot): void => {
+  if (snapshot.diagnostics.splitPositionCommitCount !== 1) {
+    throw new Error(
+      `R3 expected exactly one committed split position; received ${snapshot.diagnostics.splitPositionCommitCount}`,
+    );
+  }
+  if (snapshot.diagnostics.chartResizeCount !== 1) {
+    throw new Error(
+      `R3 expected exactly one chart resize after split interaction; received ${snapshot.diagnostics.chartResizeCount}`,
+    );
+  }
 };
 
 const collectGarbage = async (page: Page): Promise<number> => {
@@ -520,8 +581,11 @@ const chartScenario = (
       await resetCollector(page, id);
       await measurement.resetContainerMemoryPeak();
       await selectMetric(page, kind);
+      if (id === "R3") await dragSplitPaneFromInitialPosition(page);
+      const snapshot = await collectorSnapshot(page);
+      if (id === "R3") assertR3SplitInteraction(snapshot);
       return {
-        metrics: metricsFromSnapshot(await collectorSnapshot(page), {
+        metrics: metricsFromSnapshot(snapshot, {
           expectedChartShape:
             kind === "leaf"
               ? { seriesCount: 1, pointCount: 100 }

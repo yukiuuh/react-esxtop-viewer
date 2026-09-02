@@ -1,6 +1,5 @@
 import "@cds/core/global.css"; // pre-minified version breaks
 import "@cds/core/icon/register.js";
-import "@cds/core/internal-components/split-handle/register.js";
 import "@cds/core/styles/theme.dark.css"; // pre-minified version breaks
 import { CdsButton } from "@cds/react/button";
 import { CdsDivider } from "@cds/react/divider";
@@ -170,6 +169,7 @@ const App: React.FC = () => {
       : "none";
 
   const handleSplitPositionChanged = useCallback((splitPosition: number) => {
+    perfCollector.splitPositionCommitted();
     dispatch({ type: "set-split-position", splitPosition });
   }, []);
 

@@ -95,6 +95,16 @@ describe("performance collector session accounting", () => {
     perfCollector.chartInstanceUnmounted();
   });
 
+  test("tracks committed split positions within the active measurement session", () => {
+    perfCollector.reset("split-session");
+    perfCollector.splitPositionCommitted();
+
+    expect(perfCollector.snapshot().diagnostics.splitPositionCommitCount).toBe(1);
+
+    perfCollector.reset("next-session");
+    expect(perfCollector.snapshot().diagnostics.splitPositionCommitCount).toBe(0);
+  });
+
   test("copies dataset commit file names into snapshots", () => {
     const fileNames = ["replacement.csv"];
     perfCollector.reset("replacement-session");

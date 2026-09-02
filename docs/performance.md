@@ -79,11 +79,12 @@ Durations are milliseconds and heap values are bytes.
 | `perf(parser): queue and transfer lazy column stores`                         | `aed77252812e` |    13154.00 | 158269368 |           853 |          571.85 |           785.00 |     153665560 |
 | `perf(tree): index field-tree construction`                                   | `aed77252812e` |    11147.70 | 158274365 |           853 |          580.95 |           759.80 |     153669955 |
 | `refactor(chart): centralize Plotly integration and measure actual rendering` | `aed77252812e` |    11161.64 | 158500398 |           840 |          542.50 |           616.50 |      40779417 |
+| `fix(ui): make split-pane interaction deterministic and accessible`           | `aed77252812e` |    10310.00 | 156517997 |           791 |          549.90 |           632.20 |      39573092 |
 
 The machine-readable baseline contains every R1-R9 metric and all raw samples. The immutable
 initial baseline SHA-256 is
 `aa41934b805d25d235ca33e39f4a757c62d86d802dc9512af7cfbad4f6b33a68`; the previous baseline
-SHA-256 is `1115b3b93bc730ab7ffafdbdd082df2d2f90ff7b58329538d9e2d6f96726bff6`.
+SHA-256 is `115188183d80621634632641f03f1a86b63c855a70dce13cd833a9e054cdcd86`.
 
 Commit 7 changed sibling lookup from repeated linear scans to a construction-only lazy index. The
 real-data tree SHA-256 remained unchanged, while the R1 `worker.buildTree` median fell from
@@ -101,6 +102,18 @@ post-GC heap was at most 2.21% above the first, chart listener and instance samp
 and both returned to zero after clear. R9 produced a validated PNG with 1,838.20 ms integration
 and 1,859.21 ms end-to-end export medians. The `plotly` adjacent comparison passed all 15 checks;
 the cumulative `all` comparison passed all 91 checks.
+
+Commit 9 replaces document-level mouse listeners with an accessible native separator using
+Pointer Events, pointer capture, active-pointer ownership, inclusive 10–90% clamping, and
+Arrow/Home/End keyboard controls. The grabbed offset is retained so pressing and releasing the
+17 px handle without moving does not shift the pane. Every R3 run committed one position and
+caused exactly one coalesced Plotly resize after a single-move drag; all runs kept the exact
+1 series / 100 points shape. R3 now includes that post-selection resize, so its overall maximum
+long task was 1,152 ms; the comparable selection after-plot median was 549.90 ms, 1.4% above the
+previous baseline. R4 was 632.20 ms, 2.5% above the previous baseline, with the exact 24 series /
+2,400 points shape. R8 listener and instance samples matched and both returned to zero after
+clear, while third-cycle retained heap was at most 2.22% above the first cycle. The `standard`
+adjacent comparison passed all 12 checks, and the cumulative `all` comparison passed all 97.
 
 ### Commit 5/6 column-store candidate selection
 

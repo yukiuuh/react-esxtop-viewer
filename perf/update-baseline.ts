@@ -65,6 +65,8 @@ export const FORMAL_REQUIRED_METRICS: Readonly<Record<PerfScenarioId, readonly P
     "chart.afterPlot.durationMs",
     "chart.series.count",
     "chart.point.count",
+    "chart.resize.count",
+    "longTask.durationMs",
     "longTask.chart.durationMs",
     "longTask.chart.count",
     "longTask.chart.totalDurationMs",

@@ -58,6 +58,7 @@ let chartInstanceCount = 0;
 let maxChartInstanceCount = 0;
 let datasetCount = 0;
 let chartResizeCount = 0;
+let splitPositionCommitCount = 0;
 let transferBytes = 0;
 let metricStoreEstimatedBytes = 0;
 let errors: string[] = [];
@@ -72,6 +73,7 @@ const snapshotDiagnostics = (): PerfCollectorDiagnostics => ({
   maxChartInstanceCount,
   datasetCount,
   chartResizeCount,
+  splitPositionCommitCount,
   transferBytes,
   metricStoreEstimatedBytes,
   errors: [...errors],
@@ -90,6 +92,7 @@ const reset = (sessionId: LoadSessionId): void => {
   maxChartListenerCount = chartListenerCount;
   maxChartInstanceCount = chartInstanceCount;
   chartResizeCount = 0;
+  splitPositionCommitCount = 0;
   transferBytes = 0;
   metricStoreEstimatedBytes = 0;
   errors = [];
@@ -229,6 +232,10 @@ const chartResized = (): void => {
   chartResizeCount += 1;
 };
 
+const splitPositionCommitted = (): void => {
+  splitPositionCommitCount += 1;
+};
+
 const recordError = (message: string): void => {
   errors.push(message);
 };
@@ -258,6 +265,7 @@ const enabledPerfCollector: PerfCollectorApi = {
   chartInstanceMounted,
   chartInstanceUnmounted,
   chartResized,
+  splitPositionCommitted,
   recordError,
   recordDuration,
   recordHeap,
@@ -282,6 +290,7 @@ const disabledPerfCollector: PerfCollectorApi = {
   chartInstanceMounted() {},
   chartInstanceUnmounted() {},
   chartResized() {},
+  splitPositionCommitted() {},
   recordError() {},
   recordDuration() {},
   recordHeap() {},
@@ -302,6 +311,7 @@ const disabledPerfCollector: PerfCollectorApi = {
         maxChartInstanceCount: 0,
         datasetCount: 0,
         chartResizeCount: 0,
+        splitPositionCommitCount: 0,
         transferBytes: 0,
         metricStoreEstimatedBytes: 0,
         errors: [],

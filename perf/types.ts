@@ -124,6 +124,7 @@ export interface PerfCollectorDiagnostics {
   readonly maxChartInstanceCount: number;
   readonly datasetCount: number;
   readonly chartResizeCount: number;
+  readonly splitPositionCommitCount: number;
   readonly transferBytes: number;
   readonly metricStoreEstimatedBytes: number;
   readonly errors: readonly string[];
@@ -143,6 +144,7 @@ export interface PerfCollectorApi {
   chartInstanceMounted(): void;
   chartInstanceUnmounted(): void;
   chartResized(): void;
+  splitPositionCommitted(): void;
   recordError(message: string): void;
   recordDuration(sample: PerfDurationSample): void;
   recordHeap(sample: PerfHeapSample): void;
@@ -198,6 +200,7 @@ export type PerfMetricKey =
   | "chart.listener.remaining.count"
   | "chart.instance.count"
   | "chart.resize.count"
+  | "split.positionCommit.count"
   | "chart.series.count"
   | "chart.point.count"
   | "chart.afterPlotShapeMismatch.count"

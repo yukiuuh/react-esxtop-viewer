@@ -55,6 +55,8 @@ const requiredTestMetrics: Readonly<Record<PerfScenarioId, readonly PerfMetricKe
     "chart.afterPlot.durationMs",
     "chart.series.count",
     "chart.point.count",
+    "chart.resize.count",
+    "longTask.durationMs",
     "longTask.chart.durationMs",
     "longTask.chart.count",
     "longTask.chart.totalDurationMs",

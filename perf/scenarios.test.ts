@@ -1,5 +1,6 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
+  assertR3SplitInteraction,
   assertR8ChartMounted,
   metricsFromSnapshot,
   retainedHeapAfterGarbageCollection,
@@ -29,6 +30,7 @@ const snapshot = (
     maxChartInstanceCount: 0,
     datasetCount: 2,
     chartResizeCount: 0,
+    splitPositionCommitCount: 0,
     transferBytes,
     metricStoreEstimatedBytes: 0,
     errors: [],
@@ -66,6 +68,39 @@ const metricValue = (result: ReturnType<typeof metricsFromSnapshot>, key: PerfMe
   if (resultMetric === undefined) throw new Error(`Missing metric: ${key}`);
   return resultMetric.value;
 };
+
+const splitInteractionSnapshot = (
+  splitPositionCommitCount: number,
+  chartResizeCount: number,
+): PerfCollectorSnapshot => {
+  const base = snapshot([]);
+  return {
+    ...base,
+    diagnostics: {
+      ...base.diagnostics,
+      splitPositionCommitCount,
+      chartResizeCount,
+    },
+  };
+};
+
+describe("R3 split-pane interaction", () => {
+  test("accepts exactly one position commit and one chart resize", () => {
+    expect(() => assertR3SplitInteraction(splitInteractionSnapshot(1, 1))).not.toThrow();
+  });
+
+  test("rejects duplicate position commits", () => {
+    expect(() => assertR3SplitInteraction(splitInteractionSnapshot(2, 1))).toThrow(
+      "R3 expected exactly one committed split position; received 2",
+    );
+  });
+
+  test("rejects duplicate chart resizes", () => {
+    expect(() => assertR3SplitInteraction(splitInteractionSnapshot(1, 2))).toThrow(
+      "R3 expected exactly one chart resize after split interaction; received 2",
+    );
+  });
+});
 
 const mountedChartSnapshot = (
   chartListenerCount: number,
@@ -129,6 +164,7 @@ describe("metricsFromSnapshot", () => {
     expect(metricValue(metrics, "worker.numericBuffer.bytes")).toBe(206_331_200);
     expect(metricValue(metrics, "main.commitDataset.durationMs")).toBe(12);
     expect(metricValue(metrics, "main.columnConversion.durationMs")).toBe(0);
+    expect(metricValue(metrics, "split.positionCommit.count")).toBe(0);
   });
 
   test("does not derive numeric buffer bytes from the received transfer diagnostic", () => {

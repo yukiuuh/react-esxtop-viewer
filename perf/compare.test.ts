@@ -157,7 +157,11 @@ const createFormalReport = (): PerfRunReport => {
             key,
             metricUnitForKey(key),
             Array.from({ length: measuredRuns }, () =>
-              key === "worker.active.count" && id === "R2" ? 2 : 1,
+              key === "worker.active.count" && id === "R2"
+                ? 2
+                : key === "load.staleCommit.count" || key.endsWith(".remaining.count")
+                  ? 0
+                  : 1,
             ),
           ),
         ),
@@ -175,6 +179,79 @@ const createFormalReport = (): PerfRunReport => {
 };
 
 describe("performance comparison", () => {
+  test("enforces deterministic split interaction and chart lifecycle in the standard profile", () => {
+    const base = createFormalReport();
+    const passingCurrent: PerfRunReport = {
+      ...base,
+      commit: "current",
+      scenarios: base.scenarios.map((candidate) => {
+        if (candidate.id !== "R3") return candidate;
+        return {
+          ...candidate,
+          metrics: [
+            ...candidate.metrics,
+            metric(
+              "split.positionCommit.count",
+              Array.from({ length: candidate.measuredRuns }, () => 1),
+            ),
+          ],
+        };
+      }),
+    };
+
+    expect(comparePerfReports(base, passingCurrent, "standard").passed).toBe(true);
+
+    const failingCurrent: PerfRunReport = {
+      ...passingCurrent,
+      scenarios: passingCurrent.scenarios.map((candidate) => {
+        if (candidate.id === "R3") {
+          return {
+            ...candidate,
+            metrics: candidate.metrics.map((candidateMetric) => {
+              if (candidateMetric.key === "split.positionCommit.count") {
+                return metric(candidateMetric.key, [0, 2, ...candidateMetric.samples.slice(2)]);
+              }
+              if (candidateMetric.key === "chart.resize.count") {
+                return metric(candidateMetric.key, [0, 2, ...candidateMetric.samples.slice(2)]);
+              }
+              return candidateMetric;
+            }),
+          };
+        }
+        if (candidate.id === "R8") {
+          return {
+            ...candidate,
+            metrics: candidate.metrics.map((candidateMetric) => {
+              if (candidateMetric.key === "chart.instance.count") {
+                return metric(candidateMetric.key, [2, ...candidateMetric.samples.slice(1)]);
+              }
+              if (candidateMetric.key === "chart.listener.remaining.count") {
+                return metric(candidateMetric.key, [1, ...candidateMetric.samples.slice(1)]);
+              }
+              return candidateMetric;
+            }),
+          };
+        }
+        return candidate;
+      }),
+    };
+    const comparison = comparePerfReports(base, failingCurrent, "standard");
+
+    expect(comparison.passed).toBe(false);
+    expect(
+      comparison.checks.filter((check) => check.status === "failed").map((check) => check.ruleId),
+    ).toEqual(
+      expect.arrayContaining([
+        "standard-r3-split-position-commit-maximum",
+        "standard-r3-split-position-commit-minimum",
+        "standard-r3-chart-resize-maximum",
+        "standard-r3-chart-resize-minimum",
+        "standard-r8-listeners-per-instance",
+        "standard-r8-listeners-released",
+      ]),
+    );
+  });
+
   test("passes the queue profile when every threshold is met", () => {
     const base = createQueueReport("base", 1);
     const current = createQueueReport("current", 0.8);
