@@ -1,13 +1,126 @@
 import { FileParser, ParsedMetricData } from "./types";
+import { buildMetricColumnStoreFromColumnMajorBuffer } from "../models/dataset";
+import type { MetricColumnStore } from "../models/dataset";
+import type { LoadSessionId } from "../models/loadSession";
 import { perfCollector, recordPerfDuration } from "../perf/collector";
+import type { TreeNode } from "../TreeNode";
 import {
   assertNever,
+  METRIC_COLUMN_STORE_LAYOUT,
+  METRIC_SCHEMA_LAYOUT,
   ParseWorkerError,
+  type HeaderSha256,
+  type KnownMetricSchema,
   type ParseRequestId,
+  type ParsedMetricTransfer,
   type ParseWorkerRequest,
   type ParseWorkerResponse,
   type WorkerErrorData,
 } from "./workerProtocol";
+
+interface CachedMetricSchema {
+  // Multiple datasets may share these values; release only drops cache ownership.
+  // Consumers must treat the schema payload as immutable.
+  readonly layout: typeof METRIC_SCHEMA_LAYOUT;
+  readonly headerSha256: HeaderSha256;
+  readonly fields: readonly string[];
+  readonly fieldTree: TreeNode;
+}
+
+interface MetricSchemaSession {
+  readonly sessionId: LoadSessionId;
+  readonly schemas: Map<HeaderSha256, CachedMetricSchema>;
+  readonly handleAbort: () => void;
+}
+
+interface ResolvedMetricSchema {
+  readonly cachedSchema: CachedMetricSchema;
+  readonly shouldCache: boolean;
+}
+
+const schemaSessions = new WeakMap<AbortSignal, MetricSchemaSession>();
+const HEADER_SHA256_PATTERN = /^[0-9a-f]{64}$/;
+
+const detachSchemaSession = (signal: AbortSignal, session: MetricSchemaSession): void => {
+  if (schemaSessions.get(signal) !== session) return;
+  schemaSessions.delete(signal);
+  signal.removeEventListener("abort", session.handleAbort);
+  session.schemas.clear();
+};
+
+const releaseSchemaSession = (
+  sessionId: LoadSessionId,
+  signal: AbortSignal,
+  expectedSession?: MetricSchemaSession,
+): void => {
+  const session = schemaSessions.get(signal);
+  if (
+    session === undefined ||
+    session.sessionId !== sessionId ||
+    (expectedSession !== undefined && session !== expectedSession)
+  ) {
+    return;
+  }
+
+  detachSchemaSession(signal, session);
+};
+
+const schemaSessionForSignal = (
+  sessionId: LoadSessionId,
+  signal: AbortSignal,
+): MetricSchemaSession | undefined => {
+  const session = schemaSessions.get(signal);
+  if (session === undefined) return undefined;
+  if (session.sessionId === sessionId && !signal.aborted) return session;
+
+  detachSchemaSession(signal, session);
+  return undefined;
+};
+
+const releaseSchemaSessionForSignal = (
+  sessionId: LoadSessionId,
+  signal: AbortSignal,
+): void => {
+  releaseSchemaSession(sessionId, signal);
+};
+
+const createSchemaSession = (
+  sessionId: LoadSessionId,
+  signal: AbortSignal,
+): MetricSchemaSession | undefined => {
+  if (signal.aborted) return undefined;
+  const existingSession = schemaSessions.get(signal);
+  if (existingSession !== undefined) detachSchemaSession(signal, existingSession);
+
+  let session: MetricSchemaSession;
+  const handleAbort = (): void => releaseSchemaSession(sessionId, signal, session);
+  session = {
+    sessionId,
+    schemas: new Map(),
+    handleAbort,
+  };
+  schemaSessions.set(signal, session);
+  signal.addEventListener("abort", handleAbort, { once: true });
+  if (signal.aborted) {
+    releaseSchemaSession(sessionId, signal, session);
+    return undefined;
+  }
+  return session;
+};
+
+const knownSchemasForRequest = (
+  sessionId: LoadSessionId,
+  signal: AbortSignal,
+): readonly KnownMetricSchema[] => {
+  const session = schemaSessionForSignal(sessionId, signal);
+  if (session === undefined) return [];
+
+  return Array.from(session.schemas.values(), ({ headerSha256, fields, layout }) => ({
+    layout,
+    headerSha256,
+    fieldCount: fields.length,
+  }));
+};
 
 let parseRequestOrdinal = 0;
 
@@ -22,6 +135,263 @@ const abortedWorkerError = (fileName: string): WorkerErrorData => ({
   fileName,
 });
 
+type WorkerRuntimeValue = bigint | boolean | number | object | string | null | undefined;
+
+interface RuntimeTreeNodeShape {
+  readonly id: string;
+  readonly path: string;
+  readonly field_index: number;
+  readonly children: WorkerRuntimeValue[];
+}
+
+interface RuntimeMetricSchemaShape {
+  readonly type: WorkerRuntimeValue;
+  readonly layout: WorkerRuntimeValue;
+  readonly headerSha256: WorkerRuntimeValue;
+}
+
+interface RuntimeFullMetricSchemaShape extends RuntimeMetricSchemaShape {
+  readonly fields: WorkerRuntimeValue;
+  readonly fieldTree: WorkerRuntimeValue;
+}
+
+interface RuntimeReferencedMetricSchemaShape extends RuntimeMetricSchemaShape {
+  readonly fieldCount: WorkerRuntimeValue;
+}
+
+const isStringArray = (value: WorkerRuntimeValue): value is string[] =>
+  Array.isArray(value) && value.every((item) => typeof item === "string");
+
+const hasTreeNodeShape = (node: object): node is RuntimeTreeNodeShape =>
+  "id" in node &&
+  typeof node.id === "string" &&
+  "path" in node &&
+  typeof node.path === "string" &&
+  "field_index" in node &&
+  typeof node.field_index === "number" &&
+  Number.isSafeInteger(node.field_index) &&
+  "children" in node &&
+  Array.isArray(node.children);
+
+const hasMetricSchemaShape = (value: object): value is RuntimeMetricSchemaShape =>
+  "type" in value && "layout" in value && "headerSha256" in value;
+
+const hasFullMetricSchemaShape = (
+  value: RuntimeMetricSchemaShape,
+): value is RuntimeFullMetricSchemaShape => "fields" in value && "fieldTree" in value;
+
+const hasReferencedMetricSchemaShape = (
+  value: RuntimeMetricSchemaShape,
+): value is RuntimeReferencedMetricSchemaShape => "fieldCount" in value;
+
+const isTreeNode = (root: WorkerRuntimeValue): root is TreeNode => {
+  if (typeof root !== "object" || root === null || Array.isArray(root)) return false;
+
+  const pending: object[] = [root];
+  const visited = new Set<object>();
+  while (pending.length > 0) {
+    const node = pending.pop();
+    if (!node || visited.has(node)) return false;
+    visited.add(node);
+
+    if (!hasTreeNodeShape(node)) return false;
+
+    for (const child of node.children) {
+      if (typeof child !== "object" || child === null || Array.isArray(child)) return false;
+      pending.push(child);
+    }
+  }
+
+  return true;
+};
+
+const areStringArraysEqual = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && left.every((value, index) => value === right[index]);
+
+const areTreesEqual = (leftRoot: TreeNode, rightRoot: TreeNode): boolean => {
+  const pending: Array<{ readonly left: TreeNode; readonly right: TreeNode }> = [
+    { left: leftRoot, right: rightRoot },
+  ];
+  while (pending.length > 0) {
+    const pair = pending.pop();
+    if (pair === undefined) return false;
+    const { left, right } = pair;
+    if (
+      left.id !== right.id ||
+      left.path !== right.path ||
+      left.field_index !== right.field_index ||
+      left.children.length !== right.children.length
+    ) {
+      return false;
+    }
+
+    for (let index = 0; index < left.children.length; index += 1) {
+      const leftChild = left.children[index];
+      const rightChild = right.children[index];
+      if (leftChild === undefined || rightChild === undefined) return false;
+      pending.push({ left: leftChild, right: rightChild });
+    }
+  }
+
+  return true;
+};
+
+const isHeaderSha256 = (value: WorkerRuntimeValue): value is HeaderSha256 =>
+  typeof value === "string" && HEADER_SHA256_PATTERN.test(value);
+
+const hasOnlyProperties = (value: object, allowedProperties: readonly string[]): boolean =>
+  Object.keys(value).every((property) => allowedProperties.includes(property));
+
+const resolveTransferredMetricSchema = (
+  value: WorkerRuntimeValue,
+  sessionId: LoadSessionId,
+  signal: AbortSignal,
+  requestedSchemas: readonly KnownMetricSchema[],
+): ResolvedMetricSchema => {
+  if (
+    typeof value !== "object" ||
+    value === null ||
+    Array.isArray(value) ||
+    !hasMetricSchemaShape(value) ||
+    value.layout !== METRIC_SCHEMA_LAYOUT ||
+    !isHeaderSha256(value.headerSha256)
+  ) {
+    throw new Error("Parser worker returned a malformed schema");
+  }
+
+  const headerSha256 = value.headerSha256;
+  switch (value.type) {
+    case "full": {
+      if (
+        !hasOnlyProperties(value, ["type", "layout", "headerSha256", "fields", "fieldTree"]) ||
+        !hasFullMetricSchemaShape(value) ||
+        !isStringArray(value.fields) ||
+        !isTreeNode(value.fieldTree)
+      ) {
+        throw new Error("Parser worker returned a malformed schema");
+      }
+
+      const cachedSchema: CachedMetricSchema = {
+        layout: METRIC_SCHEMA_LAYOUT,
+        headerSha256,
+        fields: value.fields,
+        fieldTree: value.fieldTree,
+      };
+      const existingSchema = schemaSessionForSignal(sessionId, signal)?.schemas.get(headerSha256);
+      if (existingSchema === undefined) {
+        return { cachedSchema, shouldCache: true };
+      }
+      if (
+        !areStringArraysEqual(existingSchema.fields, cachedSchema.fields) ||
+        !areTreesEqual(existingSchema.fieldTree, cachedSchema.fieldTree)
+      ) {
+        throw new Error("Parser worker returned conflicting schemas for one header digest");
+      }
+      return { cachedSchema: existingSchema, shouldCache: false };
+    }
+    case "reference": {
+      if (
+        !hasOnlyProperties(value, ["type", "layout", "headerSha256", "fieldCount"]) ||
+        !hasReferencedMetricSchemaShape(value) ||
+        typeof value.fieldCount !== "number" ||
+        !Number.isSafeInteger(value.fieldCount) ||
+        value.fieldCount < 0
+      ) {
+        throw new Error("Parser worker returned a malformed schema reference");
+      }
+      const requestedSchema = requestedSchemas.find(
+        (schema) =>
+          schema.layout === METRIC_SCHEMA_LAYOUT && schema.headerSha256 === headerSha256,
+      );
+      const cachedSchema = schemaSessionForSignal(sessionId, signal)?.schemas.get(headerSha256);
+      if (
+        requestedSchema === undefined ||
+        requestedSchema.fieldCount !== value.fieldCount ||
+        cachedSchema === undefined ||
+        cachedSchema.fields.length !== value.fieldCount
+      ) {
+        throw new Error("Parser worker returned an unavailable schema reference");
+      }
+      return { cachedSchema, shouldCache: false };
+    }
+    default:
+      throw new Error("Parser worker returned an unknown schema variant");
+  }
+};
+
+const cacheResolvedMetricSchema = (
+  sessionId: LoadSessionId,
+  signal: AbortSignal,
+  resolvedSchema: ResolvedMetricSchema,
+): void => {
+  if (!resolvedSchema.shouldCache) return;
+  const session =
+    schemaSessionForSignal(sessionId, signal) ?? createSchemaSession(sessionId, signal);
+  if (session === undefined) {
+    throw new Error("Parser schema session ended before the result was committed");
+  }
+  session.schemas.set(resolvedSchema.cachedSchema.headerSha256, resolvedSchema.cachedSchema);
+};
+
+const buildTransferredMetricColumnStore = (result: ParsedMetricTransfer): MetricColumnStore => {
+  const store = result.store;
+  if (
+    typeof store !== "object" ||
+    store === null ||
+    !Number.isSafeInteger(result.transferredNumericBytes) ||
+    result.transferredNumericBytes < 0 ||
+    !Number.isFinite(result.workerPostStartedAtEpochMs)
+  ) {
+    throw new Error("Parser worker returned a malformed result");
+  }
+
+  const transferredStore = result.store;
+  const timestamps = transferredStore.timestamps;
+  const numericBuffer = transferredStore.numericBuffer;
+  if (
+    transferredStore.layout !== METRIC_COLUMN_STORE_LAYOUT ||
+    !Number.isSafeInteger(transferredStore.rowCount) ||
+    transferredStore.rowCount < 0 ||
+    !Number.isSafeInteger(transferredStore.columnCount) ||
+    transferredStore.columnCount < 0 ||
+    !isStringArray(timestamps) ||
+    !(numericBuffer instanceof ArrayBuffer)
+  ) {
+    throw new Error("Parser worker returned a malformed result");
+  }
+
+  const { columnCount, rowCount } = transferredStore;
+  if (
+    (rowCount === 0 && columnCount !== 0) ||
+    (rowCount > 0 && columnCount === 0) ||
+    timestamps.length !== rowCount
+  ) {
+    throw new Error("Parser worker returned a malformed result");
+  }
+  const numericColumnCount = Math.max(0, columnCount - 1);
+  if (rowCount > Math.floor(Number.MAX_SAFE_INTEGER / Math.max(1, numericColumnCount))) {
+    throw new Error("Parser worker returned a malformed result");
+  }
+  const numericCellCount = rowCount * numericColumnCount;
+  if (numericCellCount > Math.floor(Number.MAX_SAFE_INTEGER / Float64Array.BYTES_PER_ELEMENT)) {
+    throw new Error("Parser worker returned a malformed result");
+  }
+  const expectedNumericBytes = numericCellCount * Float64Array.BYTES_PER_ELEMENT;
+  if (
+    numericBuffer.byteLength !== expectedNumericBytes ||
+    result.transferredNumericBytes !== expectedNumericBytes
+  ) {
+    throw new Error("Parser worker returned a malformed result");
+  }
+
+  return buildMetricColumnStoreFromColumnMajorBuffer(
+    timestamps,
+    numericBuffer,
+    rowCount,
+    columnCount,
+  );
+};
+
 export const esxtopParser: FileParser = {
   format: "esxtop",
 
@@ -30,26 +400,34 @@ export const esxtopParser: FileParser = {
   },
 
   async parse(file, options): Promise<ParsedMetricData> {
-    const { onProgress, sessionId, signal } = options;
+    const { onMeasure, onProgress, sessionId, signal } = options;
     if (signal.aborted) {
+      releaseSchemaSessionForSignal(sessionId, signal);
       throw new ParseWorkerError(abortedWorkerError(file.name));
     }
 
     const requestId = nextParseRequestId();
+    const knownSchemas = knownSchemasForRequest(sessionId, signal);
     return new Promise((resolve, reject) => {
-      const worker = new Worker(new URL("./esxtopParser.worker.ts", import.meta.url), {
-        type: "module",
-      });
+      let worker: Worker;
+      try {
+        worker = new Worker(new URL("./esxtopParser.worker.ts", import.meta.url), {
+          type: "module",
+        });
+      } catch (error) {
+        const workerError: WorkerErrorData = {
+          code: "worker-failed",
+          message: error instanceof Error ? error.message : "Failed to create parser worker",
+          fileName: file.name,
+        };
+        releaseSchemaSessionForSignal(sessionId, signal);
+        perfCollector.recordError(workerError.message);
+        reject(new ParseWorkerError(workerError));
+        return;
+      }
       let workerIsActive = true;
-      let settled = false;
       perfCollector.workerStarted(sessionId);
-
-      const terminateWorker = (): void => {
-        if (!workerIsActive) return;
-        workerIsActive = false;
-        worker.terminate();
-        perfCollector.workerStopped(sessionId);
-      };
+      let settled = false;
 
       const removeListeners = (): void => {
         worker.onmessage = null;
@@ -58,11 +436,19 @@ export const esxtopParser: FileParser = {
         signal.removeEventListener("abort", handleAbort);
       };
 
+      const terminateWorker = (): void => {
+        if (!workerIsActive) return;
+        workerIsActive = false;
+        worker.terminate();
+        perfCollector.workerStopped(sessionId);
+      };
+
       const rejectWithWorkerError = (error: WorkerErrorData): void => {
         if (settled) return;
         settled = true;
         removeListeners();
         terminateWorker();
+        releaseSchemaSessionForSignal(sessionId, signal);
         if (error.code !== "aborted") {
           perfCollector.recordError(error.message);
         }
@@ -102,55 +488,78 @@ export const esxtopParser: FileParser = {
               if (response.sample.sessionId !== sessionId) {
                 throw new Error("Parser worker returned a measure for a different session");
               }
-              perfCollector.recordDuration({
+              const sample = {
                 ...response.sample,
                 sessionId,
                 fileName: file.name,
                 fileSizeBytes: file.size,
-              });
+              };
+              perfCollector.recordDuration(sample);
+              onMeasure?.(sample);
               return;
             case "done": {
               const result = response.result;
-              if (
-                typeof result !== "object" ||
-                result === null ||
-                !Array.isArray(result.fields) ||
-                !Array.isArray(result.rows) ||
-                typeof result.fieldTree !== "object" ||
-                result.fieldTree === null ||
-                typeof result.workerPostStartedAtEpochMs !== "number"
-              ) {
+              if (typeof result !== "object" || result === null) {
                 throw new Error("Parser worker returned a malformed result");
               }
+              const metricStore = buildTransferredMetricColumnStore(result);
+              const resolvedSchema = resolveTransferredMetricSchema(
+                result.schema,
+                sessionId,
+                signal,
+                knownSchemas,
+              );
+              cacheResolvedMetricSchema(sessionId, signal, resolvedSchema);
+              const { fieldTree, fields } = resolvedSchema.cachedSchema;
               const receiveStartedAtMs = Math.max(
                 0,
                 result.workerPostStartedAtEpochMs - performance.timeOrigin,
               );
+              const sessionTransferBytes =
+                perfCollector.snapshot().diagnostics.transferBytes + result.transferredNumericBytes;
               perfCollector.checkpoint({
                 checkpoint: "worker.parseComplete",
                 sessionId,
+                transferBytes: sessionTransferBytes,
               });
               recordPerfDuration("main.receiveWorkerResult", receiveStartedAtMs, {
                 sessionId,
                 fileName: file.name,
                 fileSizeBytes: file.size,
-                rowCount: result.rows.length,
-                fieldCount: result.fields.length,
+                rowCount: metricStore.rowCount,
+                fieldCount: fields.length,
+                transferBytes: result.transferredNumericBytes,
               });
               perfCollector.checkpoint({
                 checkpoint: "main.workerResultReceived",
                 sessionId,
               });
               resolveWithWorkerResult({
-                fields: result.fields,
-                fieldTree: result.fieldTree,
-                rows: result.rows,
+                fields,
+                fieldTree,
+                storage: {
+                  type: "column-store",
+                  metricStore,
+                  transferredNumericBytes: result.transferredNumericBytes,
+                },
               });
               return;
             }
-            case "error":
-              rejectWithWorkerError(response.error);
+            case "error": {
+              const error = response.error;
+              if (
+                typeof error !== "object" ||
+                error === null ||
+                !["empty-file", "read-failed", "aborted", "worker-failed"].includes(error.code) ||
+                typeof error.message !== "string" ||
+                typeof error.fileName !== "string" ||
+                error.fileName !== file.name
+              ) {
+                throw new Error("Parser worker returned a malformed error");
+              }
+              rejectWithWorkerError(error);
               return;
+            }
             default:
               assertNever(response);
           }
@@ -186,7 +595,13 @@ export const esxtopParser: FileParser = {
         return;
       }
 
-      const request: ParseWorkerRequest = { type: "parse", requestId, sessionId, file };
+      const request: ParseWorkerRequest = {
+        type: "parse",
+        requestId,
+        sessionId,
+        file,
+        knownSchemas,
+      };
       try {
         worker.postMessage(request);
       } catch (error) {
@@ -197,5 +612,9 @@ export const esxtopParser: FileParser = {
         });
       }
     });
+  },
+
+  releaseSession({ sessionId, signal }): void {
+    releaseSchemaSessionForSignal(sessionId, signal);
   },
 };

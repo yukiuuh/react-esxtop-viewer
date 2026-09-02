@@ -56,8 +56,7 @@ Choose the budget profile by implementation commit:
 | --------- | -------------- | ------------------------------------------------------------------------------------------------- |
 | 1-3, 9-10 | `standard`     | Shared load, heap, long-task, chart, and retained-heap regression gates                           |
 | 4         | `cancellation` | Standard regression gates plus session ownership, abort latency, and post-clear cleanup           |
-| 5         | `queue`        | Single-worker limit, R2 whole-container peak reduction, cancellation ownership, and abort latency |
-| 6         | `column`       | Transferred column-store memory, bytes, conversion, and load gates                                |
+| 5-6       | `column`       | Integrated single-worker queue, transferred column-store memory, exact bytes, and load gates       |
 | 7         | `tree`         | Indexed field-tree build improvement and heap guard                                               |
 | 8         | `plotly`       | Rendering, listener lifecycle, and repeated-cycle retained heap                                   |
 
@@ -77,8 +76,36 @@ Durations are milliseconds and heap values are bytes.
 | `refactor(types): eliminate type holes and define exact boundaries` | `aed77252812e` |    18461.30 | 404653042 |          7725 |         1286.55 |          1547.20 |     168825295 |
 | `fix(state): stabilize filtering and dataset identity`              | `aed77252812e` |    15930.00 | 414467669 |          6548 |         1215.70 |          1494.95 |     168842205 |
 | `fix(load): add session ownership and cancellation`                 | `aed77252812e` |    15699.90 | 415062684 |          6355 |         1188.55 |          1560.10 |     168862327 |
+| `perf(parser): queue and transfer lazy column stores`               | `aed77252812e` |    13154.00 | 158269368 |           853 |          571.85 |           785.00 |     153665560 |
 
 The machine-readable baseline contains every R1-R9 metric and all raw samples. The immutable
 initial baseline SHA-256 is
 `aa41934b805d25d235ca33e39f4a757c62d86d802dc9512af7cfbad4f6b33a68`; the previous baseline
-SHA-256 is `5f8ee5bf5f51f1463f7098a40b25538e60261ce471e72b98d79037d47b003701`.
+SHA-256 is `2a5260f5ac1a827739c0ace207eeed987dc340912d92199c9b273fef5af7e324`.
+
+### Commit 5/6 column-store candidate selection
+
+Each candidate used the same production-build procedure, reference environment, and R1/R2 formal
+run counts: one warm-up followed by five measured runs. Candidate phase boundaries differ, so
+selection uses only end-to-end load, whole-container peak, and long-task metrics.
+`worker.prepareTransfer` measures response preparation; delivery through structured clone is
+included in `main.receiveWorkerResult`.
+
+| Candidate | R1 load median | R2 peak max | R1 long-task max |
+| --------- | -------------: | ----------: | ----------------: |
+| `number[]` then `Float64Array.from()` | 26725.40 | 1765687296 | 913 |
+| typed row blocks then transpose | 11698.30 | 2020917248 | 910 |
+| fixed-length column store | 11807.00 | 1918255104 | 842 |
+
+The `number[]` candidate had the lowest peak. The fixed-length candidate was within 10% of that
+minimum (8.64%) and cut R1 load median by 55.8%, so the documented selection rule chooses the
+fixed-length column store. Typed blocks were 14.45% above the minimum and were excluded before the
+load tie-break. The selected path additionally reuses byte-identical schemas within one load
+session and materializes numeric column views only when selected; those common-path improvements
+are validated by the final Commit 5/6 R1-R9 report rather than this builder comparison.
+
+The final integrated `column` report passed all 39 adjacent-baseline checks and all 39
+initial-baseline checks with no environment compatibility issues. R1 transferred exactly
+103,165,600 numeric bytes per run, R2 transferred exactly 206,331,200 per run, and neither path
+performed main-thread column conversion. R3 rendered exactly 1 series / 100 points and R4 exactly
+24 series / 2,400 points in every measured run.

@@ -15,6 +15,7 @@ export type PerfPhase =
   | "worker.buildColumns"
   | "worker.prepareTransfer"
   | "main.receiveWorkerResult"
+  | "main.columnConversion"
   | "main.commitDataset"
   | "tree.filter"
   | "tree.flatten"
@@ -187,6 +188,7 @@ export type PerfMetricKey =
   | "longTask.chart.totalDurationMs"
   | "worker.active.count"
   | "worker.remaining.count"
+  | "worker.buildTree.count"
   | "worker.transfer.bytes"
   | "worker.numericBuffer.bytes"
   | "metricStore.estimated.bytes"
@@ -198,6 +200,7 @@ export type PerfMetricKey =
   | "chart.resize.count"
   | "chart.series.count"
   | "chart.point.count"
+  | "chart.afterPlotShapeMismatch.count"
   | "tree.virtualList.durationMs"
   | "bundle.size.bytes"
   | "build.durationMs";

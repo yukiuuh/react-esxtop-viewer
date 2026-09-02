@@ -82,7 +82,7 @@ describe("metric selection identity", () => {
 
     expect(resolved?.dataset).toBe(second);
     expect(resolved?.node.field_index).toBe(2);
-    expect(resolved?.dataset.metricStore.columns[2]?.[0]).toBe(20);
+    expect(resolved?.dataset.metricStore.getColumn(2)?.[0]).toBe(20);
   });
 
   test("resolves a filtered group selection against the canonical dataset tree", () => {

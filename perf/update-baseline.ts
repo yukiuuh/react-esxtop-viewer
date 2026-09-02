@@ -124,6 +124,32 @@ const FORMAL_ENVIRONMENT_FIELDS: readonly (keyof PerfEnvironment)[] = [
   "launchArgs",
 ];
 
+const requiresColumnStoreMetrics = (report: PerfRunReport): boolean =>
+  report.configuration.budgetProfile === "column" ||
+  report.configuration.budgetProfile === "tree" ||
+  report.configuration.budgetProfile === "plotly" ||
+  report.configuration.budgetProfile === "all";
+
+const COLUMN_STORE_REQUIRED_METRICS: Readonly<
+  Partial<Record<PerfScenarioId, readonly PerfMetricKey[]>>
+> = {
+  R1: ["worker.buildColumns.durationMs", "worker.buildTree.count"],
+  R2: ["worker.buildTree.count", "worker.transfer.bytes", "worker.numericBuffer.bytes"],
+  R3: ["chart.afterPlotShapeMismatch.count"],
+  R4: ["chart.afterPlotShapeMismatch.count"],
+};
+
+const requiredMetricsForReport = (
+  report: PerfRunReport,
+  scenarioId: PerfScenarioId,
+): readonly PerfMetricKey[] =>
+  requiresColumnStoreMetrics(report)
+    ? [
+        ...FORMAL_REQUIRED_METRICS[scenarioId],
+        ...(COLUMN_STORE_REQUIRED_METRICS[scenarioId] ?? []),
+      ]
+    : FORMAL_REQUIRED_METRICS[scenarioId];
+
 const environmentValue = (value: PerfEnvironment[keyof PerfEnvironment]): string =>
   JSON.stringify(value);
 
@@ -293,7 +319,7 @@ export const assertFormalBaselineReport = (report: PerfRunReport): void => {
       assertMetricSummaryIntegrity(scenarioId, scenario.measuredRuns, metric);
     }
 
-    const missingMetrics = FORMAL_REQUIRED_METRICS[scenarioId].filter(
+    const missingMetrics = requiredMetricsForReport(report, scenarioId).filter(
       (key) => !metricKeys.has(key),
     );
     if (missingMetrics.length > 0) {

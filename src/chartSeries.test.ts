@@ -8,7 +8,11 @@ import {
   reconcileLegendSettings,
   sanitizeDatum,
 } from "./chartSeries";
-import { buildMetricColumnStore } from "./models/dataset";
+import {
+  buildMetricColumnStore,
+  buildMetricColumnStoreFromColumnMajorBuffer,
+  getMaterializedNumericColumnCount,
+} from "./models/dataset";
 import { TreeNode } from "./TreeNode";
 
 describe("chartSeries helpers", () => {
@@ -54,7 +58,7 @@ describe("chartSeries helpers", () => {
       ],
     };
 
-    const series = buildBaseSeries(node, buildMetricColumnStore(metricData).columns);
+    const series = buildBaseSeries(node, buildMetricColumnStore(metricData));
 
     expect(series).toHaveLength(2);
     expect(series[0]?.name).toBe("Usage");
@@ -62,6 +66,48 @@ describe("chartSeries helpers", () => {
     const readySeries = series[1]?.y as Float64Array | undefined;
     expect(readySeries).toBeDefined();
     expect(Number.isNaN(readySeries?.[1] ?? 0)).toBe(true);
+  });
+
+  test("buildBaseSeries lazily reuses zero-copy views for a 24-series group", () => {
+    const rowCount = 3;
+    const seriesCount = 24;
+    const numericSlab = new Float64Array(rowCount * seriesCount);
+    for (let seriesIndex = 0; seriesIndex < seriesCount; seriesIndex += 1) {
+      for (let rowIndex = 0; rowIndex < rowCount; rowIndex += 1) {
+        numericSlab[seriesIndex * rowCount + rowIndex] = seriesIndex * 100 + rowIndex;
+      }
+    }
+    const store = buildMetricColumnStoreFromColumnMajorBuffer(
+      ["t1", "t2", "t3"],
+      numericSlab.buffer,
+      rowCount,
+      seriesCount + 1,
+    );
+    const node: TreeNode = {
+      id: "CPU",
+      field_index: -1,
+      path: "Host > CPU",
+      children: Array.from({ length: seriesCount }, (_, seriesIndex) => ({
+        id: `Metric ${seriesIndex + 1}`,
+        field_index: seriesIndex + 1,
+        path: `Host > CPU > Metric ${seriesIndex + 1}`,
+        children: [],
+      })),
+    };
+
+    expect(getMaterializedNumericColumnCount(store)).toBe(0);
+    const firstBuild = buildBaseSeries(node, store);
+
+    expect(firstBuild).toHaveLength(seriesCount);
+    expect(getMaterializedNumericColumnCount(store)).toBe(seriesCount);
+    expect(
+      firstBuild.every((series) => (series.y as Float64Array).buffer === numericSlab.buffer),
+    ).toBe(true);
+    expect(Array.from(firstBuild[23]?.y as Float64Array)).toEqual([2300, 2301, 2302]);
+
+    const secondBuild = buildBaseSeries(node, store);
+    expect(secondBuild.map((series) => series.y)).toEqual(firstBuild.map((series) => series.y));
+    expect(getMaterializedNumericColumnCount(store)).toBe(seriesCount);
   });
 
   test("buildBaseSeries rejects the same non-chartable containers as the tree", () => {
@@ -86,9 +132,7 @@ describe("chartSeries helpers", () => {
       ],
     };
 
-    expect(buildBaseSeries(nestedContainer, buildMetricColumnStore([["t1", 1]]).columns)).toEqual(
-      [],
-    );
+    expect(buildBaseSeries(nestedContainer, buildMetricColumnStore([["t1", 1]]))).toEqual([]);
   });
 
   test("buildBaseSeries preserves a metric that is also a tree branch", () => {
@@ -111,7 +155,7 @@ describe("chartSeries helpers", () => {
       buildMetricColumnStore([
         ["t1", "10"],
         ["t2", "20"],
-      ]).columns,
+      ]),
     );
 
     expect(series).toHaveLength(1);
@@ -126,9 +170,9 @@ describe("chartSeries helpers", () => {
 
     expect(store.rowCount).toBe(2);
     expect(store.numericColumnCount).toBe(2);
-    expect(store.columns[0]).toEqual(["t1", "t2"]);
-    expect(Array.from(store.columns[1] as Float64Array)).toEqual([1, 3]);
-    expect(Array.from(store.columns[2] as Float64Array)).toEqual([2, 4]);
+    expect(store.getColumn(0)).toEqual(["t1", "t2"]);
+    expect(Array.from(store.getColumn(1) as Float64Array)).toEqual([1, 3]);
+    expect(Array.from(store.getColumn(2) as Float64Array)).toEqual([2, 4]);
     expect(store.estimatedBytes).toBeGreaterThan(0);
   });
 

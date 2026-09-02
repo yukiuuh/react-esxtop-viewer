@@ -4,18 +4,56 @@ import type { LoadSessionId } from "../models/loadSession";
 import type { LoadProgressEvent } from "../services/loadProgress";
 
 export type ParseRequestId = string;
+export type HeaderSha256 = string;
+
+export const METRIC_COLUMN_STORE_LAYOUT = "float64-column-major-v1" as const;
+// Bump this whenever header decoding or field-tree semantics change. A cached
+// schema is reusable only within the exact layout contract.
+export const METRIC_SCHEMA_LAYOUT = "esxtop-field-tree-v1" as const;
+
+export interface KnownMetricSchema {
+  readonly layout: typeof METRIC_SCHEMA_LAYOUT;
+  readonly headerSha256: HeaderSha256;
+  readonly fieldCount: number;
+}
 
 export type ParseWorkerRequest = {
   readonly type: "parse";
   readonly requestId: ParseRequestId;
   readonly sessionId: LoadSessionId;
   readonly file: File;
+  readonly knownSchemas: readonly KnownMetricSchema[];
 };
 
+export type ParseWorkerCommand = ParseWorkerRequest;
+
+export interface TransferredMetricColumnStore {
+  readonly layout: typeof METRIC_COLUMN_STORE_LAYOUT;
+  readonly rowCount: number;
+  readonly columnCount: number;
+  readonly timestamps: string[];
+  readonly numericBuffer: ArrayBuffer;
+}
+
+export type ParsedMetricSchemaTransfer =
+  | {
+      readonly type: "full";
+      readonly layout: typeof METRIC_SCHEMA_LAYOUT;
+      readonly headerSha256: HeaderSha256;
+      readonly fields: readonly string[];
+      readonly fieldTree: TreeNode;
+    }
+  | {
+      readonly type: "reference";
+      readonly layout: typeof METRIC_SCHEMA_LAYOUT;
+      readonly headerSha256: HeaderSha256;
+      readonly fieldCount: number;
+    };
+
 export interface ParsedMetricTransfer {
-  readonly fields: readonly string[];
-  readonly fieldTree: TreeNode;
-  readonly rows: readonly (readonly string[])[];
+  readonly schema: ParsedMetricSchemaTransfer;
+  readonly store: TransferredMetricColumnStore;
+  readonly transferredNumericBytes: number;
   readonly workerPostStartedAtEpochMs: number;
 }
 

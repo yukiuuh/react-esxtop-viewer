@@ -55,9 +55,14 @@ test.describe("real esxtop fixture", () => {
         window.__ESXTOP_PERF_DRIVER__?.datasets().length === 2,
     );
 
-    const datasets = await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.datasets() ?? []);
+    const { datasets, maximumActiveWorkers } = await page.evaluate(() => ({
+      datasets: window.__ESXTOP_PERF_DRIVER__?.datasets() ?? [],
+      maximumActiveWorkers:
+        window.__ESXTOP_PERF__?.snapshot().diagnostics.maxActiveWorkerCount ?? 0,
+    }));
     expect(datasets.map(({ fileName }) => fileName)).toEqual(["same-name.csv", "same-name.csv"]);
     expect(new Set(datasets.map(({ id }) => id)).size).toBe(2);
+    expect(maximumActiveWorkers).toBe(1);
 
     const datasetRows = page.locator('[data-testid="metric-row"][data-selectable="false"]');
     await expect(datasetRows).toHaveCount(2);
@@ -190,6 +195,93 @@ test.describe("real esxtop fixture", () => {
     expect(abortSamples[0]?.durationMs).toBeLessThanOrEqual(100);
   });
 
+  test("measures each same-instance leaf switch after Plotly completes", async ({ page }) => {
+    const runtimeErrors: string[] = [];
+    page.on("pageerror", (error) => runtimeErrors.push(`pageerror: ${error.message}`));
+    page.on("console", (message) => {
+      if (message.type() === "error") runtimeErrors.push(`console: ${message.text()}`);
+    });
+
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await page.waitForFunction(
+      () => Boolean(window.__ESXTOP_PERF__ && window.__ESXTOP_PERF_DRIVER__),
+      undefined,
+      { timeout: 10 * 60 * 1000 },
+    );
+    await page.getByTestId("file-input").setInputFiles(REAL_FIXTURE_PATH);
+    await page.waitForFunction(
+      () => {
+        const collector = window.__ESXTOP_PERF__;
+        const driver = window.__ESXTOP_PERF_DRIVER__;
+        return (
+          collector?.snapshot().diagnostics.activeWorkerCount === 0 &&
+          driver?.datasets().length === 1
+        );
+      },
+      undefined,
+      { timeout: 10 * 60 * 1000 },
+    );
+    await page.evaluate(() => window.__ESXTOP_PERF__?.reset("e2e-same-instance-leaf-switch"));
+
+    const selectLeaf = async (ordinal: number, expectedAfterPlotCount: number): Promise<void> => {
+      const selected = await page.evaluate(
+        (nextOrdinal) => window.__ESXTOP_PERF_DRIVER__?.selectMetric("leaf", nextOrdinal) ?? false,
+        ordinal,
+      );
+      expect(selected).toBe(true);
+      await page.waitForFunction(
+        (expectedCount) =>
+          (window.__ESXTOP_PERF__?.snapshot().durations ?? []).filter(
+            ({ phase }) => phase === "chart.afterPlot",
+          ).length >= expectedCount,
+        expectedAfterPlotCount,
+        { timeout: 10 * 60 * 1000 },
+      );
+    };
+
+    await selectLeaf(0, 1);
+    await page.waitForTimeout(250);
+    const firstTitle = await page.locator("#plotlyChart .gtitle").textContent();
+    expect(firstTitle).toBeTruthy();
+    await page.locator("#plotlyChart").evaluate((chart) => {
+      const plotlyChart = chart as HTMLElement & {
+        on?: (eventName: string, callback: () => void) => void;
+      };
+      if (!plotlyChart.on) throw new Error("Plotly chart event emitter is unavailable");
+      chart.setAttribute("data-e2e-instance", "same-instance-leaf-switch");
+      chart.setAttribute("data-e2e-afterplot-count", "0");
+      plotlyChart.on("plotly_afterplot", () => {
+        const count = Number.parseInt(chart.getAttribute("data-e2e-afterplot-count") ?? "0", 10);
+        chart.setAttribute("data-e2e-afterplot-count", String(count + 1));
+      });
+    });
+
+    await selectLeaf(1, 2);
+    await expect(page.locator("#plotlyChart .gtitle")).not.toHaveText(firstTitle ?? "");
+    await expect(page.locator("#plotlyChart")).toHaveAttribute(
+      "data-e2e-instance",
+      "same-instance-leaf-switch",
+    );
+    await page.waitForTimeout(250);
+    await expect(page.locator("#plotlyChart")).toHaveAttribute("data-e2e-afterplot-count", "1");
+
+    const snapshot = await page.evaluate(() => window.__ESXTOP_PERF__?.snapshot());
+    expect(snapshot).toBeDefined();
+    if (!snapshot) throw new Error("Performance collector is unavailable");
+    const afterPlotSamples = snapshot.durations.filter(
+      ({ phase }) => phase === "chart.afterPlot",
+    );
+    expect(afterPlotSamples).toHaveLength(2);
+    expect(
+      afterPlotSamples.map(({ seriesCount, pointCount }) => ({ seriesCount, pointCount })),
+    ).toEqual([
+      { seriesCount: 1, pointCount: 100 },
+      { seriesCount: 1, pointCount: 100 },
+    ]);
+    expect(snapshot.diagnostics.errors).toEqual([]);
+    expect(runtimeErrors).toEqual([]);
+  });
+
   test("matches the fingerprint after a complete application parse", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.waitForFunction(
@@ -236,9 +328,28 @@ test.describe("real esxtop fixture", () => {
       columnChecks: expectedFingerprint.columnChecks,
     });
 
-    const collectorErrors = await page.evaluate(
-      () => window.__ESXTOP_PERF__?.snapshot().diagnostics.errors ?? [],
-    );
-    expect(collectorErrors).toEqual([]);
+    const parseMetrics = await page.evaluate(() => {
+      const snapshot = window.__ESXTOP_PERF__?.snapshot();
+      return {
+        errors: snapshot?.diagnostics.errors ?? [],
+        transferBytes: snapshot?.diagnostics.transferBytes ?? -1,
+        conversionSamples:
+          snapshot?.durations.filter(({ phase }) => phase === "main.columnConversion") ?? [],
+        prepareTransferBytes:
+          snapshot?.durations
+            .filter(({ phase }) => phase === "worker.prepareTransfer")
+            .map(({ transferBytes }) => transferBytes ?? -1) ?? [],
+      };
+    });
+    const expectedNumericBytes =
+      expectedFingerprint.rowCount *
+      expectedFingerprint.fieldCount *
+      Float64Array.BYTES_PER_ELEMENT;
+    expect(parseMetrics).toEqual({
+      errors: [],
+      transferBytes: expectedNumericBytes,
+      conversionSamples: [],
+      prepareTransferBytes: [expectedNumericBytes],
+    });
   });
 });

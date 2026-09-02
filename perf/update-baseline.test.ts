@@ -191,6 +191,79 @@ describe("formal performance baseline guard", () => {
     expect(() => assertFormalBaselineReport(createFormalReport())).not.toThrow();
   });
 
+  test("requires column-build, schema-reuse, and R2 transfer metrics only for column profiles", () => {
+    const preColumnReport = createFormalReport();
+    expect(() =>
+      assertFormalBaselineReport({
+        ...preColumnReport,
+        configuration: { ...preColumnReport.configuration, budgetProfile: "cancellation" },
+      }),
+    ).not.toThrow();
+
+    const columnReport: PerfRunReport = {
+      ...preColumnReport,
+      configuration: { ...preColumnReport.configuration, budgetProfile: "column" },
+    };
+    expect(() => assertFormalBaselineReport(columnReport)).toThrow(
+      "R1 is missing required metrics: worker.buildColumns.durationMs, worker.buildTree.count",
+    );
+
+    const completeColumnReport: PerfRunReport = {
+      ...columnReport,
+      scenarios: columnReport.scenarios.map((scenario) =>
+        scenario.id === "R1"
+          ? {
+              ...scenario,
+              metrics: [
+                ...scenario.metrics,
+                createMetricSummary(
+                  "worker.buildColumns.durationMs",
+                  "milliseconds",
+                  Array.from({ length: scenario.measuredRuns }, () => 1),
+                ),
+                createMetricSummary(
+                  "worker.buildTree.count",
+                  "count",
+                  Array.from({ length: scenario.measuredRuns }, () => 1),
+                ),
+              ],
+            }
+          : scenario.id === "R2"
+            ? {
+                ...scenario,
+                metrics: [
+                  ...scenario.metrics,
+                  ...([
+                    "worker.buildTree.count",
+                    "worker.transfer.bytes",
+                    "worker.numericBuffer.bytes",
+                  ] satisfies readonly PerfMetricKey[]).map((key) =>
+                    createMetricSummary(
+                      key,
+                      metricUnitForKey(key),
+                      Array.from({ length: scenario.measuredRuns }, () => 1),
+                    ),
+                  ),
+                ],
+              }
+            : scenario.id === "R3" || scenario.id === "R4"
+              ? {
+                  ...scenario,
+                  metrics: [
+                    ...scenario.metrics,
+                    createMetricSummary(
+                      "chart.afterPlotShapeMismatch.count",
+                      "count",
+                      Array.from({ length: scenario.measuredRuns }, () => 0),
+                    ),
+                  ],
+                }
+              : scenario,
+      ),
+    };
+    expect(() => assertFormalBaselineReport(completeColumnReport)).not.toThrow();
+  });
+
   test("rejects an implicit working-tree revision", () => {
     expect(() =>
       assertFormalBaselineReport({ ...createFormalReport(), commit: "working-tree" }),

@@ -1,13 +1,15 @@
+import type { PerfDurationSample } from "../../perf/types";
 import { describe, expect, test, vi } from "vite-plus/test";
+import { buildMetricColumnStoreFromColumnMajorBuffer } from "../models/dataset";
 import { TreeNode } from "../TreeNode";
+import type { FileParser } from "../parsers/types";
 import { perfCollector } from "../perf/collector";
-import type { ParsedMetricData } from "../parsers/types";
-import { ParseWorkerError } from "../parsers/workerProtocol";
 import { LoadProgressEvent } from "./loadProgress";
 import {
   FileLoadError,
   isFileLoadAbortError,
   loadFiles,
+  MAX_CONCURRENT_WORKERS,
   type LoadFilesOptions,
 } from "./fileLoadService";
 
@@ -33,7 +35,7 @@ describe("loadFiles", () => {
       parse: async (file: File) => ({
         fields: ["Timestamp", `${file.name}-metric`],
         fieldTree: createTree(),
-        rows: [["t1", "1"]],
+        storage: { type: "rows" as const, rows: [["t1", "1"]] },
       }),
     };
 
@@ -51,6 +53,11 @@ describe("loadFiles", () => {
     ]);
     expect(result.datasets.map((dataset) => dataset.source.selectionOrdinal)).toEqual([0, 1]);
     expect(result.metrics.map((metric) => metric.fileName)).toEqual(["first.csv", "second.csv"]);
+    expect(result.results.map(({ status }) => status)).toEqual(["success", "success"]);
+    expect(result.results.map(({ dataset }) => dataset.source.fileName)).toEqual([
+      "first.csv",
+      "second.csv",
+    ]);
   });
 
   test("keeps same-name files as independent datasets", async () => {
@@ -63,7 +70,7 @@ describe("loadFiles", () => {
         return {
           fields: ["Timestamp", `${marker}-metric`],
           fieldTree: createTree(),
-          rows: [["t1", "1"]],
+          storage: { type: "rows" as const, rows: [["t1", "1"]] },
         };
       },
     };
@@ -99,37 +106,127 @@ describe("loadFiles", () => {
         sessionId: "same-name-files",
       })),
     );
+    expect(
+      perfCollector
+        .snapshot()
+        .durations.filter(({ phase }) => phase === "main.columnConversion")
+        .map(({ datasetId, sessionId }) => ({ datasetId, sessionId })),
+    ).toEqual(
+      result.datasets.map(({ source }) => ({
+        datasetId: source.id,
+        sessionId: "same-name-files",
+      })),
+    );
   });
 
-  test("keeps selection order when parsers finish out of order", async () => {
-    let finishFirstFile: (() => void) | undefined;
-    const firstFileGate = new Promise<void>((resolve) => {
-      finishFirstFile = resolve;
-    });
-    const parser = {
-      format: "esxtop" as const,
+  test("records column conversion for row fallback but not final column stores", async () => {
+    perfCollector.reset("column-conversion-storage");
+    const parser: FileParser = {
+      format: "esxtop",
       canParse: async () => true,
       parse: async (file: File) => {
-        if (file.name === "first.csv") {
-          await firstFileGate;
-        } else {
-          finishFirstFile?.();
+        if (file.name === "fallback.csv") {
+          return {
+            fields: ["Timestamp", "CPU"],
+            fieldTree: createTree(),
+            storage: {
+              type: "rows",
+              rows: [
+                ["t1", 1],
+                ["t2", 2],
+              ],
+            },
+          };
         }
+
+        const numericSlab = new Float64Array([3, 4]);
         return {
-          fields: ["Timestamp", `${file.name}-metric`],
+          fields: ["Timestamp", "CPU"],
           fieldTree: createTree(),
-          rows: [["t1", "1"]],
+          storage: {
+            type: "column-store",
+            metricStore: buildMetricColumnStoreFromColumnMajorBuffer(
+              ["t1", "t2"],
+              numericSlab.buffer,
+              2,
+              2,
+            ),
+            transferredNumericBytes: numericSlab.byteLength,
+          },
         };
       },
     };
 
     const result = await loadFiles(
       [
-        new File(["first"], "first.csv", { type: "text/csv" }),
-        new File(["second"], "second.csv", { type: "text/csv" }),
+        new File(["fallback"], "fallback.csv", { type: "text/csv" }),
+        new File(["final"], "final.csv", { type: "text/csv" }),
       ],
-      { ...createLoadOptions(), parsers: [parser] },
+      {
+        ...createLoadOptions("column-conversion-storage"),
+        parsers: [parser],
+      },
     );
+    const snapshot = perfCollector.snapshot();
+
+    expect(
+      snapshot.durations
+        .filter(({ phase }) => phase === "main.columnConversion")
+        .map(({ datasetId }) => datasetId),
+    ).toEqual([result.datasets[0]?.source.id]);
+    expect(
+      snapshot.durations
+        .filter(({ phase }) => phase === "main.commitDataset")
+        .map(({ datasetId }) => datasetId),
+    ).toEqual(result.datasets.map(({ source }) => source.id));
+  });
+
+  test("runs one parser at a time and preserves selection order", async () => {
+    let signalFirstFileStarted: (() => void) | undefined;
+    const firstFileStarted = new Promise<void>((resolve) => {
+      signalFirstFileStarted = resolve;
+    });
+    let finishFirstFile: (() => void) | undefined;
+    const firstFileGate = new Promise<void>((resolve) => {
+      finishFirstFile = resolve;
+    });
+    const startedFiles: string[] = [];
+    let activeParsers = 0;
+    let maximumActiveParsers = 0;
+    const parser = {
+      format: "esxtop" as const,
+      canParse: async () => true,
+      parse: async (file: File) => {
+        startedFiles.push(file.name);
+        activeParsers += 1;
+        maximumActiveParsers = Math.max(maximumActiveParsers, activeParsers);
+        if (file.name === "first.csv") {
+          signalFirstFileStarted?.();
+          await firstFileGate;
+        }
+        activeParsers -= 1;
+        return {
+          fields: ["Timestamp", `${file.name}-metric`],
+          fieldTree: createTree(),
+          storage: { type: "rows" as const, rows: [["t1", "1"]] },
+        };
+      },
+    };
+
+    const files = [
+      new File(["first"], "first.csv", { type: "text/csv" }),
+      new File(["second"], "second.csv", { type: "text/csv" }),
+    ];
+    const loadPromise = loadFiles(files, { ...createLoadOptions(), parsers: [parser] });
+    await firstFileStarted;
+
+    expect(MAX_CONCURRENT_WORKERS).toBe(1);
+    expect(startedFiles).toEqual(["first.csv"]);
+    expect(maximumActiveParsers).toBe(1);
+    files.splice(1, 1, new File(["changed"], "changed.csv", { type: "text/csv" }));
+
+    finishFirstFile?.();
+    const result = await loadPromise;
 
     expect(result.datasets.map(({ source }) => [source.fileName, source.selectionOrdinal])).toEqual(
       [
@@ -137,6 +234,8 @@ describe("loadFiles", () => {
         ["second.csv", 1],
       ],
     );
+    expect(startedFiles).toEqual(["first.csv", "second.csv"]);
+    expect(maximumActiveParsers).toBe(1);
   });
 
   test("emits detecting and parse progress events", async () => {
@@ -157,7 +256,7 @@ describe("loadFiles", () => {
         return {
           fields: ["Timestamp", "CPU"],
           fieldTree: createTree(),
-          rows: [["t1", "1"]],
+          storage: { type: "rows" as const, rows: [["t1", "1"]] },
         };
       },
     };
@@ -185,11 +284,51 @@ describe("loadFiles", () => {
     );
   });
 
+  test("forwards typed parser measurements", async () => {
+    const onMeasure = vi.fn<(sample: PerfDurationSample) => void>();
+    const parser = {
+      format: "esxtop" as const,
+      canParse: async () => true,
+      parse: async (
+        _file: File,
+        { onMeasure: emitMeasure }: { onMeasure?: (sample: PerfDurationSample) => void },
+      ) => {
+        emitMeasure?.({
+          phase: "worker.parseRows",
+          startedAtMs: 10,
+          durationMs: 20,
+          sessionId: "file-load-test",
+        });
+        return {
+          fields: ["Timestamp", "CPU"],
+          fieldTree: createTree(),
+          storage: { type: "rows" as const, rows: [["t1", "1"]] },
+        };
+      },
+    };
+
+    await loadFiles([new File(["a"], "sample.csv", { type: "text/csv" })], {
+      ...createLoadOptions(),
+      parsers: [parser],
+      onMeasure,
+    });
+
+    expect(onMeasure).toHaveBeenCalledWith({
+      phase: "worker.parseRows",
+      startedAtMs: 10,
+      durationMs: 20,
+      sessionId: "file-load-test",
+    });
+  });
+
   test("wraps parser failures with their typed load metric", async () => {
+    const parserError = new Error("broken CSV");
+    const releaseSession = vi.fn<(options: { sessionId: string; signal: AbortSignal }) => void>();
     const parser = {
       format: "esxtop" as const,
       canParse: () => true,
-      parse: () => Promise.reject(new Error("broken CSV")),
+      parse: () => Promise.reject(parserError),
+      releaseSession,
     };
 
     try {
@@ -205,18 +344,70 @@ describe("loadFiles", () => {
       }
 
       expect(error.message).toBe("broken CSV");
-      expect(error.originalError.message).toBe("broken CSV");
+      expect(error.originalError).toBe(parserError);
+      expect(error.result).toMatchObject({
+        status: "failure",
+        fileName: "broken.csv",
+        error: {
+          code: "worker-failed",
+          message: "broken CSV",
+          fileName: "broken.csv",
+        },
+      });
+      expect("originalError" in error.result).toBe(false);
       expect(error.metric).toMatchObject({
         fileName: "broken.csv",
         fileSize: 3,
         status: "error",
         errorMessage: "broken CSV",
       });
+      expect(releaseSession).toHaveBeenCalledTimes(1);
     }
+  });
+
+  test("isolates asynchronous parser cleanup failures from the primary load error", async () => {
+    perfCollector.reset("cleanup-failure-test");
+    const controller = new AbortController();
+    const removeAbortListener = vi.spyOn(controller.signal, "removeEventListener");
+    const primaryError = new Error("broken CSV");
+    const firstRelease = vi.fn(async () => {
+      throw new Error("cleanup failed");
+    });
+    const secondRelease = vi.fn(async () => {});
+    const failingParser = {
+      format: "esxtop" as const,
+      canParse: () => true,
+      parse: () => Promise.reject(primaryError),
+      releaseSession: firstRelease,
+    };
+    const fallbackParser = {
+      format: "esxtop" as const,
+      canParse: () => false,
+      parse: () => Promise.reject(new Error("must not parse")),
+      releaseSession: secondRelease,
+    };
+
+    const loadPromise = loadFiles([new File(["bad"], "broken.csv")], {
+      sessionId: "cleanup-failure-test",
+      signal: controller.signal,
+      parsers: [failingParser, fallbackParser],
+    });
+
+    await expect(loadPromise).rejects.toMatchObject({
+      name: "FileLoadError",
+      originalError: primaryError,
+    });
+    expect(firstRelease).toHaveBeenCalledTimes(1);
+    expect(secondRelease).toHaveBeenCalledTimes(1);
+    expect(removeAbortListener).toHaveBeenCalledTimes(1);
+    expect(perfCollector.snapshot().diagnostics.errors).toContain(
+      "Failed to release esxtop parser session: cleanup failed",
+    );
   });
 
   test("passes the explicit session and AbortSignal to the parser", async () => {
     const controller = new AbortController();
+    const releaseSession = vi.fn<(options: { sessionId: string; signal: AbortSignal }) => void>();
     const parse = vi.fn(
       async (
         _file: File,
@@ -230,7 +421,7 @@ describe("loadFiles", () => {
         return {
           fields: ["Timestamp", "CPU"],
           fieldTree: createTree(),
-          rows: [["t1", "1"]],
+          storage: { type: "rows" as const, rows: [["t1", "1"]] },
         };
       },
     );
@@ -238,6 +429,7 @@ describe("loadFiles", () => {
       format: "esxtop" as const,
       canParse: () => true,
       parse,
+      releaseSession,
     };
 
     await loadFiles([new File(["a"], "sample.csv", { type: "text/csv" })], {
@@ -247,38 +439,26 @@ describe("loadFiles", () => {
     });
 
     expect(parse).toHaveBeenCalledTimes(1);
+    const releaseOptions = releaseSession.mock.calls[0]?.[0];
+    expect(releaseOptions?.sessionId).toBe("explicit-session");
+    expect(releaseOptions?.signal).toBeInstanceOf(AbortSignal);
   });
 
-  test("aborts sibling file work when one file fails", async () => {
-    let signalHangingParserStarted: (() => void) | undefined;
-    const hangingParserStarted = new Promise<void>((resolve) => {
-      signalHangingParserStarted = resolve;
-    });
-    let hangingParserWasAborted = false;
+  test("does not start queued file work after one file fails", async () => {
+    const parsedFiles: string[] = [];
     const parser = {
       format: "esxtop" as const,
       canParse: () => true,
-      async parse(file: File, { signal }: { signal: AbortSignal }) {
+      async parse(file: File) {
+        parsedFiles.push(file.name);
         if (file.name === "broken.csv") {
-          await hangingParserStarted;
           throw new Error("broken CSV");
         }
-
-        signalHangingParserStarted?.();
-        return new Promise<ParsedMetricData>((_resolve, reject) => {
-          const rejectAsAborted = (): void => {
-            hangingParserWasAborted = true;
-            reject(
-              new ParseWorkerError({
-                code: "aborted",
-                message: `Parsing aborted: ${file.name}`,
-                fileName: file.name,
-              }),
-            );
-          };
-          signal.addEventListener("abort", rejectAsAborted, { once: true });
-          if (signal.aborted) rejectAsAborted();
-        });
+        return {
+          fields: ["Timestamp", "CPU"],
+          fieldTree: createTree(),
+          storage: { type: "rows" as const, rows: [["t1", "1"]] },
+        };
       },
     };
 
@@ -294,7 +474,67 @@ describe("loadFiles", () => {
       name: "FileLoadError",
       message: "broken CSV",
     });
-    expect(hangingParserWasAborted).toBe(true);
+    expect(parsedFiles).toEqual(["broken.csv"]);
+  });
+
+  test("aborts active work without starting the next queued file", async () => {
+    const controller = new AbortController();
+    let signalFirstFileStarted: (() => void) | undefined;
+    const firstFileStarted = new Promise<void>((resolve) => {
+      signalFirstFileStarted = resolve;
+    });
+    const parsedFiles: string[] = [];
+    const releaseSession = vi.fn();
+    const parser = {
+      format: "esxtop" as const,
+      canParse: () => true,
+      async parse(file: File, { signal }: { signal: AbortSignal }) {
+        parsedFiles.push(file.name);
+        if (file.name !== "first.csv") {
+          return {
+            fields: ["Timestamp", "CPU"],
+            fieldTree: createTree(),
+            storage: { type: "rows" as const, rows: [["t1", "1"]] },
+          };
+        }
+
+        signalFirstFileStarted?.();
+        return new Promise<never>((_resolve, reject) => {
+          const rejectAsAborted = (): void => {
+            const abortError = new Error(`Parsing aborted: ${file.name}`);
+            abortError.name = "AbortError";
+            reject(abortError);
+          };
+          signal.addEventListener("abort", rejectAsAborted, { once: true });
+          if (signal.aborted) rejectAsAborted();
+        });
+      },
+      releaseSession,
+    };
+    const loadPromise = loadFiles(
+      [
+        new File(["first"], "first.csv", { type: "text/csv" }),
+        new File(["second"], "second.csv", { type: "text/csv" }),
+      ],
+      {
+        sessionId: "queue-abort-test",
+        signal: controller.signal,
+        parsers: [parser],
+      },
+    );
+
+    await firstFileStarted;
+    controller.abort();
+
+    await expect(loadPromise).rejects.toMatchObject({
+      name: "FileLoadError",
+      result: {
+        status: "failure",
+        error: { code: "aborted", fileName: "first.csv" },
+      },
+    });
+    expect(parsedFiles).toEqual(["first.csv"]);
+    expect(releaseSession).toHaveBeenCalledTimes(1);
   });
 
   test("rejects a pre-aborted load without invoking a parser", async () => {
@@ -302,7 +542,7 @@ describe("loadFiles", () => {
     const parse = vi.fn(async () => ({
       fields: ["Timestamp", "CPU"],
       fieldTree: createTree(),
-      rows: [["t1", "1"]],
+      storage: { type: "rows" as const, rows: [["t1", "1"]] },
     }));
     const parser = {
       format: "esxtop" as const,

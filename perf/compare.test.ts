@@ -102,6 +102,18 @@ const createQueueReport = (commit: string, multiplier: number): PerfRunReport =>
       metric("heap.totalPeak.bytes", [1000 * multiplier]),
       metric("worker.active.count", [1]),
     ]),
+    scenario("R3", [
+      metric("chart.afterPlot.durationMs", [100 * multiplier]),
+      metric("chart.series.count", [1]),
+      metric("chart.point.count", [100]),
+      metric("chart.afterPlotShapeMismatch.count", [0]),
+    ]),
+    scenario("R4", [
+      metric("chart.afterPlot.durationMs", [200 * multiplier]),
+      metric("chart.series.count", [24]),
+      metric("chart.point.count", [2_400]),
+      metric("chart.afterPlotShapeMismatch.count", [0]),
+    ]),
     scenario("R6", [
       metric("load.abort.durationMs", [90]),
       metric("load.staleCommit.count", [0]),
@@ -174,6 +186,152 @@ describe("performance comparison", () => {
     expect(comparison.checks.every((check) => check.status === "passed")).toBe(true);
   });
 
+  test("allows exactly 5% R3 and R4 after-plot regressions with the expected chart shape", () => {
+    const base = createQueueReport("base", 1);
+    const current = {
+      ...createQueueReport("current", 0.8),
+      scenarios: createQueueReport("current", 0.8).scenarios.map((candidate) => {
+        if (candidate.id === "R3") {
+          return scenario("R3", [
+            metric("chart.afterPlot.durationMs", [105]),
+            metric("chart.series.count", [1]),
+            metric("chart.point.count", [100]),
+            metric("chart.afterPlotShapeMismatch.count", [0]),
+          ]);
+        }
+        if (candidate.id === "R4") {
+          return scenario("R4", [
+            metric("chart.afterPlot.durationMs", [210]),
+            metric("chart.series.count", [24]),
+            metric("chart.point.count", [2_400]),
+            metric("chart.afterPlotShapeMismatch.count", [0]),
+          ]);
+        }
+        return candidate;
+      }),
+    };
+
+    const comparison = comparePerfReports(base, current, "queue");
+
+    expect(comparison.passed).toBe(true);
+    expect(
+      comparison.checks
+        .filter(
+          (check) => check.ruleId.startsWith("queue-r3-") || check.ruleId.startsWith("queue-r4-"),
+        )
+        .every((check) => check.status === "passed"),
+    ).toBe(true);
+  });
+
+  test("fails queue R3 and R4 speed and chart-shape regressions", () => {
+    const base = createQueueReport("base", 1);
+    const current = {
+      ...createQueueReport("current", 0.8),
+      scenarios: createQueueReport("current", 0.8).scenarios.map((candidate) => {
+        if (candidate.id === "R3") {
+          return scenario("R3", [
+            metric("chart.afterPlot.durationMs", [105.01]),
+            metric("chart.series.count", [2]),
+            metric("chart.point.count", [101]),
+            metric("chart.afterPlotShapeMismatch.count", [1]),
+          ]);
+        }
+        if (candidate.id === "R4") {
+          return scenario("R4", [
+            metric("chart.afterPlot.durationMs", [210.01]),
+            metric("chart.series.count", [25]),
+            metric("chart.point.count", [2_401]),
+            metric("chart.afterPlotShapeMismatch.count", [1]),
+          ]);
+        }
+        return candidate;
+      }),
+    };
+
+    const comparison = comparePerfReports(base, current, "queue");
+
+    expect(comparison.passed).toBe(false);
+    expect(
+      comparison.checks.filter((check) => check.status === "failed").map((check) => check.ruleId),
+    ).toEqual(
+      expect.arrayContaining([
+        "queue-r3-after-plot",
+        "queue-r4-after-plot",
+        "queue-r3-series-count",
+        "queue-r3-point-count",
+        "queue-r4-series-count",
+        "queue-r4-point-count",
+      ]),
+    );
+  });
+
+  test("fails when any queue chart run renders fewer series or points", () => {
+    const base = createQueueReport("base", 1);
+    const current = {
+      ...createQueueReport("current", 0.8),
+      scenarios: createQueueReport("current", 0.8).scenarios.map((candidate) => {
+        if (candidate.id === "R3") {
+          return scenario("R3", [
+            metric("chart.afterPlot.durationMs", [80, 80]),
+            metric("chart.series.count", [1, 0]),
+            metric("chart.point.count", [100, 99]),
+            metric("chart.afterPlotShapeMismatch.count", [0, 1]),
+          ]);
+        }
+        if (candidate.id === "R4") {
+          return scenario("R4", [
+            metric("chart.afterPlot.durationMs", [160, 160]),
+            metric("chart.series.count", [24, 23]),
+            metric("chart.point.count", [2_400, 2_399]),
+            metric("chart.afterPlotShapeMismatch.count", [0, 1]),
+          ]);
+        }
+        return candidate;
+      }),
+    };
+
+    const comparison = comparePerfReports(base, current, "queue");
+
+    expect(comparison.passed).toBe(false);
+    expect(
+      comparison.checks.filter((check) => check.status === "failed").map((check) => check.ruleId),
+    ).toEqual(
+      expect.arrayContaining([
+        "queue-r3-series-count-minimum",
+        "queue-r3-point-count-minimum",
+        "queue-r4-series-count-minimum",
+        "queue-r4-point-count-minimum",
+      ]),
+    );
+  });
+
+  test("fails the exact chart-shape gate when an earlier after-plot mismatched", () => {
+    const base = createQueueReport("base", 1);
+    const currentReport = createQueueReport("current", 0.8);
+    const current: PerfRunReport = {
+      ...currentReport,
+      scenarios: currentReport.scenarios.map((candidate) =>
+        candidate.id === "R3"
+          ? scenario("R3", [
+              metric("chart.afterPlot.durationMs", [80]),
+              metric("chart.series.count", [1]),
+              metric("chart.point.count", [100]),
+              metric("chart.afterPlotShapeMismatch.count", [1]),
+            ])
+          : candidate,
+      ),
+    };
+
+    const comparison = comparePerfReports(base, current, "queue");
+
+    expect(
+      comparison.checks.find(
+        (check) => check.ruleId === "queue-r3-after-plot-shape-mismatches",
+      ),
+    ).toEqual(expect.objectContaining({ status: "failed", currentValue: 1, limitValue: 0 }));
+    expect(comparison.passed).toBe(false);
+  });
+
   test("fails when a required budget metric is missing", () => {
     const base = createQueueReport("base", 1);
     const current = {
@@ -238,6 +396,25 @@ describe("performance comparison", () => {
       expect.arrayContaining([
         "cancellation-r7-no-workers-after-clear",
         "cancellation-r7-no-datasets-after-clear",
+      ]),
+    );
+  });
+
+  test("keeps exact chart-shape gates in the Plotly profile", () => {
+    const ruleIds = budgetRulesForProfile("plotly").map((rule) => rule.id);
+
+    expect(ruleIds).toEqual(
+      expect.arrayContaining([
+        "plotly-r3-series-count-maximum",
+        "plotly-r3-series-count-minimum",
+        "plotly-r3-point-count-maximum",
+        "plotly-r3-point-count-minimum",
+        "plotly-r3-after-plot-shape-mismatches",
+        "plotly-r4-series-count-maximum",
+        "plotly-r4-series-count-minimum",
+        "plotly-r4-point-count-maximum",
+        "plotly-r4-point-count-minimum",
+        "plotly-r4-after-plot-shape-mismatches",
       ]),
     );
   });
@@ -312,7 +489,7 @@ describe("performance comparison", () => {
     expect(comparison.passed).toBe(false);
   });
 
-  test("evaluates column transfer equality and zero main-thread conversion", () => {
+  test("evaluates column transfer equality, schema reuse, and zero main-thread conversion", () => {
     const base: PerfRunReport = {
       ...createQueueReport("base", 1),
       configuration: { ...createQueueReport("base", 1).configuration, budgetProfile: "column" },
@@ -320,8 +497,12 @@ describe("performance comparison", () => {
         scenario("R1", [
           metric("heap.mainThreadPeak.bytes", [1000]),
           metric("load.session.durationMs", [100]),
+          metric("longTask.durationMs", [100]),
         ]),
         scenario("R2", [metric("heap.totalPeak.bytes", [1000])]),
+        scenario("R3", [metric("chart.afterPlot.durationMs", [100])]),
+        scenario("R4", [metric("chart.afterPlot.durationMs", [200])]),
+        scenario("R7", [metric("heap.retained.bytes", [1000])]),
       ],
     };
     const current: PerfRunReport = {
@@ -330,16 +511,212 @@ describe("performance comparison", () => {
       scenarios: [
         scenario("R1", [
           metric("heap.mainThreadPeak.bytes", [750]),
-          metric("load.session.durationMs", [110]),
-          metric("worker.transfer.bytes", [800]),
-          metric("worker.numericBuffer.bytes", [800]),
+          metric("load.session.durationMs", [105]),
+          metric("longTask.durationMs", [105]),
+          metric("worker.active.count", [1]),
+          metric("worker.buildTree.count", [1]),
+          metric("worker.transfer.bytes", [103_165_600]),
+          metric("worker.numericBuffer.bytes", [103_165_600]),
           metric("main.columnConversion.durationMs", [0]),
+          metric("worker.buildColumns.durationMs", [10]),
         ]),
-        scenario("R2", [metric("heap.totalPeak.bytes", [700])]),
+        scenario("R2", [
+          metric("heap.totalPeak.bytes", [700]),
+          metric("worker.active.count", [1]),
+          metric("worker.buildTree.count", [1]),
+          metric("worker.transfer.bytes", [206_331_200]),
+          metric("worker.numericBuffer.bytes", [206_331_200]),
+        ]),
+        scenario("R3", [
+          metric("chart.afterPlot.durationMs", [105]),
+          metric("chart.series.count", [1]),
+          metric("chart.point.count", [100]),
+          metric("chart.afterPlotShapeMismatch.count", [0]),
+        ]),
+        scenario("R4", [
+          metric("chart.afterPlot.durationMs", [210]),
+          metric("chart.series.count", [24]),
+          metric("chart.point.count", [2_400]),
+          metric("chart.afterPlotShapeMismatch.count", [0]),
+        ]),
+        scenario("R6", [
+          metric("load.abort.durationMs", [90]),
+          metric("load.staleCommit.count", [0]),
+          metric("load.replacementOwnsFinal.count", [1]),
+        ]),
+        scenario("R7", [
+          metric("worker.remaining.count", [0]),
+          metric("dataset.remaining.count", [0]),
+          metric("heap.retained.bytes", [1050]),
+        ]),
+        scenario("R8", [
+          metric("heap.cycle1Retained.bytes", [1000]),
+          metric("heap.cycle3Retained.bytes", [1050]),
+        ]),
       ],
     };
 
     expect(comparePerfReports(base, current, "column").passed).toBe(true);
+  });
+
+  test("rejects extra or missing field-tree builds in R1 and R2", () => {
+    const base = createQueueReport("base", 1);
+    const currentReport = createQueueReport("current", 0.8);
+    const current: PerfRunReport = {
+      ...currentReport,
+      scenarios: currentReport.scenarios.map((candidate) => {
+        if (candidate.id === "R1") {
+          return scenario("R1", [
+            metric("load.session.durationMs", [80]),
+            metric("worker.buildTree.count", [1, 2]),
+          ]);
+        }
+        if (candidate.id === "R2") {
+          return scenario("R2", [
+            metric("heap.totalPeak.bytes", [700]),
+            metric("worker.buildTree.count", [0, 1]),
+          ]);
+        }
+        return candidate;
+      }),
+    };
+
+    const checks = comparePerfReports(base, current, "column").checks;
+
+    expect(
+      checks
+        .filter((check) => check.ruleId.includes("build-tree-count"))
+        .map(({ ruleId, status }) => ({ ruleId, status })),
+    ).toEqual([
+      { ruleId: "column-r1-build-tree-count-maximum", status: "failed" },
+      { ruleId: "column-r1-build-tree-count-minimum", status: "passed" },
+      { ruleId: "column-r2-build-tree-count-maximum", status: "passed" },
+      { ruleId: "column-r2-build-tree-count-minimum", status: "failed" },
+    ]);
+  });
+
+  test("rejects an R2 transfer total that differs from its numeric buffers", () => {
+    const base = createQueueReport("base", 1);
+    const currentReport = createQueueReport("current", 0.8);
+    const current: PerfRunReport = {
+      ...currentReport,
+      scenarios: currentReport.scenarios.map((candidate) =>
+        candidate.id === "R2"
+          ? scenario("R2", [
+              metric("heap.totalPeak.bytes", [700]),
+              metric("worker.transfer.bytes", [1_600]),
+              metric("worker.numericBuffer.bytes", [1_592]),
+            ])
+          : candidate,
+      ),
+    };
+
+    expect(
+      comparePerfReports(base, current, "column").checks.find(
+        (check) => check.ruleId === "column-r2-transfer-bytes",
+      ),
+    ).toEqual(expect.objectContaining({ status: "failed" }));
+  });
+
+  test("rejects equal R2 byte totals when one real-fixture transfer is missing", () => {
+    const base = createQueueReport("base", 1);
+    const currentReport = createQueueReport("current", 0.8);
+    const current: PerfRunReport = {
+      ...currentReport,
+      scenarios: currentReport.scenarios.map((candidate) =>
+        candidate.id === "R2"
+          ? scenario("R2", [
+              metric("heap.totalPeak.bytes", [700]),
+              metric("worker.transfer.bytes", [103_165_600]),
+              metric("worker.numericBuffer.bytes", [103_165_600]),
+            ])
+          : candidate,
+      ),
+    };
+
+    const checks = comparePerfReports(base, current, "column").checks;
+    expect(checks.find((check) => check.ruleId === "column-r2-transfer-bytes")).toEqual(
+      expect.objectContaining({ status: "passed" }),
+    );
+    expect(
+      checks
+        .filter((check) => check.ruleId.startsWith("column-r2-transfer-bytes-exact-"))
+        .map(({ status }) => status),
+    ).toEqual(["failed", "failed"]);
+  });
+
+  test("requires R1 and R2 to actually observe exactly one Worker in the column profile", () => {
+    const base = createQueueReport("base", 1);
+    const currentReport = createQueueReport("current", 0.8);
+    const current: PerfRunReport = {
+      ...currentReport,
+      configuration: { ...currentReport.configuration, observedWorkerConcurrency: 0 },
+      scenarios: currentReport.scenarios.map((candidate) => {
+        if (candidate.id === "R1") {
+          return scenario("R1", [
+            metric("load.session.durationMs", [80]),
+            metric("worker.active.count", [0]),
+          ]);
+        }
+        if (candidate.id === "R2") {
+          return scenario("R2", [
+            metric("heap.totalPeak.bytes", [700]),
+            metric("worker.active.count", [0]),
+          ]);
+        }
+        return candidate;
+      }),
+    };
+
+    const comparison = comparePerfReports(base, current, "column");
+
+    expect(
+      comparison.checks
+        .filter(
+          (check) =>
+            check.ruleId.startsWith("column-r1-active-worker") ||
+            check.ruleId.startsWith("column-r2-active-worker"),
+        )
+        .map(({ ruleId, status }) => ({ ruleId, status })),
+    ).toEqual([
+      { ruleId: "column-r1-active-worker-maximum", status: "failed" },
+      { ruleId: "column-r1-active-worker-minimum", status: "failed" },
+      { ruleId: "column-r2-active-worker-maximum", status: "failed" },
+      { ruleId: "column-r2-active-worker-minimum", status: "failed" },
+    ]);
+    expect(
+      comparison.checks.find((check) => check.ruleId === "column-maximum-active-workers"),
+    ).toEqual(expect.objectContaining({ status: "passed", currentValue: 0 }));
+    expect(comparison.passed).toBe(false);
+  });
+
+  test("keeps queue, cancellation, and metric-switch gates in the integrated column profile", () => {
+    const ruleIds = budgetRulesForProfile("column").map((rule) => rule.id);
+
+    expect(ruleIds).toEqual(
+      expect.arrayContaining([
+        "column-r1-load-median",
+        "column-r1-active-worker-minimum",
+        "column-r2-active-worker-minimum",
+        "column-r1-build-tree-count-minimum",
+        "column-r2-build-tree-count-minimum",
+        "column-r2-transfer-bytes",
+        "column-r1-transfer-bytes-exact-maximum",
+        "column-r2-transfer-bytes-exact-minimum",
+        "column-worker-build-columns-measured",
+        "column-r3-after-plot",
+        "column-r4-after-plot",
+        "column-r3-series-count",
+        "column-r4-point-count",
+        "column-r3-after-plot-shape-mismatches",
+        "column-r4-after-plot-shape-mismatches",
+        "column-r1-max-long-task",
+        "column-r7-retained-heap",
+        "column-maximum-active-workers",
+        "cancellation-r6-abort-latency",
+        "cancellation-r7-no-workers-after-clear",
+      ]),
+    );
   });
 
   test("evaluates Plotly listener and retained-heap invariants", () => {
@@ -355,8 +732,18 @@ describe("performance comparison", () => {
       ...base,
       commit: "current",
       scenarios: [
-        scenario("R3", [metric("chart.afterPlot.durationMs", [105])]),
-        scenario("R4", [metric("chart.afterPlot.durationMs", [210])]),
+        scenario("R3", [
+          metric("chart.afterPlot.durationMs", [105]),
+          metric("chart.series.count", [1]),
+          metric("chart.point.count", [100]),
+          metric("chart.afterPlotShapeMismatch.count", [0]),
+        ]),
+        scenario("R4", [
+          metric("chart.afterPlot.durationMs", [210]),
+          metric("chart.series.count", [24]),
+          metric("chart.point.count", [2_400]),
+          metric("chart.afterPlotShapeMismatch.count", [0]),
+        ]),
         scenario("R8", [
           metric("chart.listener.count", [1]),
           metric("chart.listener.remaining.count", [0]),
@@ -377,8 +764,18 @@ describe("performance comparison", () => {
       commit: "current",
       configuration: { ...base.configuration, budgetProfile: "plotly" },
       scenarios: [
-        scenario("R3", [metric("chart.afterPlot.durationMs", [100])]),
-        scenario("R4", [metric("chart.afterPlot.durationMs", [100])]),
+        scenario("R3", [
+          metric("chart.afterPlot.durationMs", [100]),
+          metric("chart.series.count", [1]),
+          metric("chart.point.count", [100]),
+          metric("chart.afterPlotShapeMismatch.count", [0]),
+        ]),
+        scenario("R4", [
+          metric("chart.afterPlot.durationMs", [100]),
+          metric("chart.series.count", [24]),
+          metric("chart.point.count", [2_400]),
+          metric("chart.afterPlotShapeMismatch.count", [0]),
+        ]),
         scenario("R8", [
           metric("chart.listener.count", [1, 1]),
           metric("chart.listener.remaining.count", [0, 0]),
@@ -401,7 +798,14 @@ describe("performance comparison", () => {
     const base = createQueueReport("base", 1);
     const current = createQueueReport("current", 0.8);
 
-    expect(base.scenarios).toHaveLength(4);
+    expect(base.scenarios.map((candidate) => candidate.id)).toEqual([
+      "R1",
+      "R2",
+      "R3",
+      "R4",
+      "R6",
+      "R7",
+    ]);
     expect(comparePerfReports(base, current, "queue").passed).toBe(true);
   });
 });

@@ -33,6 +33,19 @@ describe("findPerfMetricNode", () => {
     expect(findPerfMetricNode(root, "leaf")?.path).toBe("Host > Single > Usage");
   });
 
+  test("selects distinct chartable leaves by zero-based ordinal", () => {
+    expect(findPerfMetricNode(root, "leaf", 0)?.path).toBe("Host > Single > Usage");
+    expect(findPerfMetricNode(root, "leaf", 1)?.path).toBe("Host > Multi > Usage");
+    expect(findPerfMetricNode(root, "leaf", 2)?.path).toBe("Host > Multi > Ready");
+    expect(findPerfMetricNode(root, "leaf", 3)).toBeNull();
+  });
+
+  test("rejects invalid metric ordinals", () => {
+    expect(findPerfMetricNode(root, "leaf", -1)).toBeNull();
+    expect(findPerfMetricNode(root, "leaf", 0.5)).toBeNull();
+    expect(findPerfMetricNode(root, "leaf", Number.MAX_SAFE_INTEGER + 1)).toBeNull();
+  });
+
   test("keeps the group scenario on a multi-series chartable node", () => {
     expect(findPerfMetricNode(root, "group")).toBe(multiSeriesGroup);
   });

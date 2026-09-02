@@ -1,7 +1,7 @@
 import type { Data, Datum, PlotData } from "plotly.js";
 import { chartableChildNodes, isChartableNode } from "./TreeNode";
 import type { TreeNode } from "./TreeNode";
-import type { MetricColumn } from "./models/dataset";
+import type { MetricColumn, MetricColumnStore } from "./models/dataset";
 
 export type LegendSetting = {
   name: string;
@@ -55,13 +55,13 @@ const toPlotlyColumn = (column: MetricColumn | undefined): PlotData["x"] => {
 
 export const buildBaseSeries = (
   node: TreeNode,
-  metricColumns: readonly MetricColumn[],
+  metricStore: MetricColumnStore,
 ): ScatterGlSeries[] => {
   if (!isChartableNode(node)) {
     return [];
   }
 
-  const x = toPlotlyColumn(metricColumns[0]);
+  const x = toPlotlyColumn(metricStore.getColumn(0));
 
   if (node.field_index < 0) {
     return chartableChildNodes(node).map(
@@ -69,7 +69,7 @@ export const buildBaseSeries = (
         ({
           type: "scattergl",
           x,
-          y: toPlotlyColumn(metricColumns[leaf.field_index]),
+          y: toPlotlyColumn(metricStore.getColumn(leaf.field_index)),
           name: leaf.id,
           marker: { symbol: "circle", opacity: 1, size: 5 },
           mode: "lines+markers",
@@ -81,7 +81,7 @@ export const buildBaseSeries = (
     {
       type: "scattergl",
       x,
-      y: toPlotlyColumn(metricColumns[node.field_index]),
+      y: toPlotlyColumn(metricStore.getColumn(node.field_index)),
       marker: { symbol: "circle", opacity: 1, size: 3 },
       mode: "lines+markers",
     } satisfies ScatterGlSeries,

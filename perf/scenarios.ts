@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
 import type {
   PerfCollectorSnapshot,
+  PerfHeapCheckpoint,
   PerfMetricKey,
   PerfMetricUnit,
   PerfPhase,
@@ -53,6 +54,16 @@ export interface ScenarioRunResult {
   readonly metrics: readonly ScenarioMetricValue[];
 }
 
+interface ExpectedChartShape {
+  readonly seriesCount: number;
+  readonly pointCount: number;
+}
+
+interface SnapshotMetricRequirements {
+  readonly requireLoadHeapCheckpoints?: boolean;
+  readonly expectedChartShape?: ExpectedChartShape;
+}
+
 export interface PerfScenarioMeasurement {
   resetContainerMemoryPeak(): Promise<void>;
 }
@@ -92,7 +103,37 @@ const upsertMetric = (metrics: ScenarioMetricValue[], nextMetric: ScenarioMetric
   }
 };
 
-const metricsFromSnapshot = (snapshot: PerfCollectorSnapshot): ScenarioMetricValue[] => {
+const REQUIRED_LOAD_HEAP_CHECKPOINTS = [
+  "file.beforeInput",
+  "worker.parseComplete",
+  "main.workerResultReceived",
+  "dataset.committed",
+] satisfies readonly PerfHeapCheckpoint[];
+
+const assertPositiveLoadHeapCheckpoints = (snapshot: PerfCollectorSnapshot): void => {
+  for (const checkpoint of REQUIRED_LOAD_HEAP_CHECKPOINTS) {
+    if (!snapshot.heaps.some((sample) => sample.checkpoint === checkpoint)) {
+      throw new Error(`Load measurement is missing heap checkpoint ${checkpoint}`);
+    }
+  }
+
+  for (const sample of snapshot.heaps) {
+    if (!Number.isFinite(sample.usedJSHeapSize) || sample.usedJSHeapSize <= 0) {
+      throw new Error(
+        `Load measurement heap checkpoint ${sample.checkpoint} has invalid usedJSHeapSize ${sample.usedJSHeapSize}`,
+      );
+    }
+  }
+};
+
+export const metricsFromSnapshot = (
+  snapshot: PerfCollectorSnapshot,
+  requirements: SnapshotMetricRequirements = {},
+): ScenarioMetricValue[] => {
+  if (requirements.requireLoadHeapCheckpoints) {
+    assertPositiveLoadHeapCheckpoints(snapshot);
+  }
+
   const metrics: ScenarioMetricValue[] = [];
   const phases = [...new Set(snapshot.durations.map((sample) => sample.phase))];
 
@@ -111,10 +152,13 @@ const metricsFromSnapshot = (snapshot: PerfCollectorSnapshot): ScenarioMetricVal
   const afterPlotSamples = snapshot.durations.filter(
     (sample) => sample.phase === "chart.afterPlot",
   );
+  const finalAfterPlotSample = afterPlotSamples[afterPlotSamples.length - 1];
 
-  upsertMetric(metrics, metric("heap.peak.bytes", maximum(usedHeapSamples)));
-  upsertMetric(metrics, metric("heap.mainThreadPeak.bytes", maximum(usedHeapSamples)));
-  upsertMetric(metrics, metric("heap.totalPeak.bytes", maximum(usedHeapSamples)));
+  if (usedHeapSamples.length > 0) {
+    upsertMetric(metrics, metric("heap.peak.bytes", maximum(usedHeapSamples)));
+    upsertMetric(metrics, metric("heap.mainThreadPeak.bytes", maximum(usedHeapSamples)));
+    upsertMetric(metrics, metric("heap.totalPeak.bytes", maximum(usedHeapSamples)));
+  }
   upsertMetric(metrics, metric("longTask.durationMs", maximum(longTaskDurations)));
   upsertMetric(metrics, metric("longTask.count", longTaskDurations.length));
   upsertMetric(metrics, metric("longTask.totalDurationMs", sum(longTaskDurations)));
@@ -126,15 +170,35 @@ const metricsFromSnapshot = (snapshot: PerfCollectorSnapshot): ScenarioMetricVal
   upsertMetric(metrics, metric("longTask.chart.totalDurationMs", sum(chartLongTaskDurations)));
   upsertMetric(metrics, metric("worker.active.count", snapshot.diagnostics.maxActiveWorkerCount));
   upsertMetric(metrics, metric("worker.remaining.count", snapshot.diagnostics.activeWorkerCount));
+  upsertMetric(
+    metrics,
+    metric(
+      "worker.buildTree.count",
+      snapshot.durations.filter(({ phase }) => phase === "worker.buildTree").length,
+    ),
+  );
   upsertMetric(metrics, metric("worker.transfer.bytes", snapshot.diagnostics.transferBytes));
-  upsertMetric(metrics, metric("worker.numericBuffer.bytes", 0));
+  upsertMetric(
+    metrics,
+    metric(
+      "worker.numericBuffer.bytes",
+      sum(
+        snapshot.durations
+          .filter(({ phase }) => phase === "worker.prepareTransfer")
+          .map(({ transferBytes }) => transferBytes ?? 0),
+      ),
+    ),
+  );
   upsertMetric(
     metrics,
     metric("metricStore.estimated.bytes", snapshot.diagnostics.metricStoreEstimatedBytes),
   );
   upsertMetric(
     metrics,
-    metric("main.columnConversion.durationMs", sum(phaseDurations(snapshot, "main.commitDataset"))),
+    metric(
+      "main.columnConversion.durationMs",
+      sum(phaseDurations(snapshot, "main.columnConversion")),
+    ),
   );
   upsertMetric(metrics, metric("dataset.remaining.count", snapshot.diagnostics.datasetCount));
   upsertMetric(metrics, metric("chart.listener.count", snapshot.diagnostics.maxChartListenerCount));
@@ -148,13 +212,23 @@ const metricsFromSnapshot = (snapshot: PerfCollectorSnapshot): ScenarioMetricVal
     metrics,
     metric(
       "chart.series.count",
-      maximum(afterPlotSamples.map((sample) => sample.seriesCount ?? 0)),
+      finalAfterPlotSample?.seriesCount ?? 0,
     ),
   );
   upsertMetric(
     metrics,
-    metric("chart.point.count", maximum(afterPlotSamples.map((sample) => sample.pointCount ?? 0))),
+    metric("chart.point.count", finalAfterPlotSample?.pointCount ?? 0),
   );
+  if (requirements.expectedChartShape) {
+    const { seriesCount, pointCount } = requirements.expectedChartShape;
+    const mismatchCount =
+      afterPlotSamples.length === 0
+        ? 1
+        : afterPlotSamples.filter(
+            (sample) => sample.seriesCount !== seriesCount || sample.pointCount !== pointCount,
+          ).length;
+    upsertMetric(metrics, metric("chart.afterPlotShapeMismatch.count", mismatchCount));
+  }
 
   return metrics;
 };
@@ -374,7 +448,7 @@ const R1: PerfScenarioDefinition = {
       await measurement.resetContainerMemoryPeak();
       const totalDurationMs = await loadFiles(page, [fixturePath]);
       const snapshot = await collectorSnapshot(page);
-      const metrics = metricsFromSnapshot(snapshot);
+      const metrics = metricsFromSnapshot(snapshot, { requireLoadHeapCheckpoints: true });
       upsertMetric(metrics, metric("load.total.durationMs", totalDurationMs));
       return { metrics };
     }),
@@ -390,7 +464,7 @@ const R2: PerfScenarioDefinition = {
         await measurement.resetContainerMemoryPeak();
         const totalDurationMs = await loadFiles(page, copies);
         const snapshot = await collectorSnapshot(page);
-        const metrics = metricsFromSnapshot(snapshot);
+        const metrics = metricsFromSnapshot(snapshot, { requireLoadHeapCheckpoints: true });
         upsertMetric(metrics, metric("load.total.durationMs", totalDurationMs));
         return { metrics };
       }),
@@ -410,7 +484,14 @@ const chartScenario = (
       await resetCollector(page, id);
       await measurement.resetContainerMemoryPeak();
       await selectMetric(page, kind);
-      return { metrics: metricsFromSnapshot(await collectorSnapshot(page)) };
+      return {
+        metrics: metricsFromSnapshot(await collectorSnapshot(page), {
+          expectedChartShape:
+            kind === "leaf"
+              ? { seriesCount: 1, pointCount: 100 }
+              : { seriesCount: 24, pointCount: 2_400 },
+        }),
+      };
     }),
 });
 

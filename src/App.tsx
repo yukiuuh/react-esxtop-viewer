@@ -22,7 +22,7 @@ import PerformanceChart, { PerformanceChartHandle } from "./PerformanceChart";
 import { activePerfSessionId, perfCollector, recordPerfDuration } from "./perf/collector";
 import { findPerfMetricNode, verifyParsedDataset } from "./perf/driver";
 import { buildSeriesListSignature } from "./chartSeries";
-import { getDatasetMetricColumns, getDatasetMetricFields } from "./services/fileLoadService";
+import { getDatasetMetricFields, getDatasetMetricStore } from "./services/fileLoadService";
 import SplitPane from "./SplitPane";
 import { filterTree, isChartableNode } from "./TreeNode";
 
@@ -47,8 +47,8 @@ const App: React.FC = () => {
     () => getDatasetMetricFields(selectedDataset),
     [selectedDataset],
   );
-  const currentMetricColumns = useMemo(
-    () => getDatasetMetricColumns(selectedDataset),
+  const currentMetricStore = useMemo(
+    () => getDatasetMetricStore(selectedDataset),
     [selectedDataset],
   );
 
@@ -86,10 +86,10 @@ const App: React.FC = () => {
       buildIdentity() {
         return import.meta.env.VITE_ESXTOP_PERF_BUILD_ID ?? "";
       },
-      selectMetric(kind) {
+      selectMetric(kind, ordinal) {
         const dataset = state.datasets[0];
         if (!dataset) return false;
-        const node = findPerfMetricNode(dataset.metricFieldTree, kind);
+        const node = findPerfMetricNode(dataset.metricFieldTree, kind, ordinal);
         if (!node) return false;
 
         const nextToken = state.renderMeasurementToken + 1;
@@ -214,13 +214,13 @@ const App: React.FC = () => {
                   });
                 }}
               />
-              {selectedNode ? (
+              {selectedNode && currentMetricStore ? (
                 <PerformanceChart
                   key={chartResetKey}
                   ref={performanceChartRef}
                   splitPosition={state.splitPosition}
                   node={selectedNode}
-                  metricColumns={currentMetricColumns}
+                  metricStore={currentMetricStore}
                   metricField={currentMetricField}
                   renderMeasurementToken={state.renderMeasurementToken}
                   onRenderMeasured={handleMetricViewRendered}

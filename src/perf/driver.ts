@@ -1,5 +1,6 @@
 import { chartableChildNodes, isChartableLeafNode, isChartableNode } from "../TreeNode";
 import type { TreeNode } from "../TreeNode";
+import { hasUniformMetricColumnLengths } from "../models/dataset";
 import type { Dataset, DatasetId, MetricColumn } from "../models/dataset";
 
 export type PerfMetricSelectionKind = "leaf" | "group";
@@ -33,7 +34,7 @@ export interface PerfDatasetVerification {
 
 export interface PerfDriverApi {
   buildIdentity(): string;
-  selectMetric(kind: PerfMetricSelectionKind): boolean;
+  selectMetric(kind: PerfMetricSelectionKind, ordinal?: number): boolean;
   expandMetricTree(): boolean;
   metricRowCount(): number;
   verifyDataset(fieldIndexes: readonly number[]): Promise<PerfDatasetVerification | null>;
@@ -50,26 +51,32 @@ declare global {
 export const findPerfMetricNode = (
   root: TreeNode,
   kind: PerfMetricSelectionKind,
+  ordinal = 0,
 ): TreeNode | null => {
-  if (kind === "leaf" && isChartableLeafNode(root)) {
-    return root;
-  }
+  if (!Number.isSafeInteger(ordinal) || ordinal < 0) return null;
 
-  if (
-    kind === "group" &&
-    root.field_index < 0 &&
-    isChartableNode(root) &&
-    chartableChildNodes(root).length > 1
-  ) {
-    return root;
-  }
+  let remaining = ordinal;
+  const visit = (node: TreeNode): TreeNode | null => {
+    const isMatch =
+      kind === "leaf"
+        ? isChartableLeafNode(node)
+        : node.field_index < 0 &&
+          isChartableNode(node) &&
+          chartableChildNodes(node).length > 1;
+    if (isMatch) {
+      if (remaining === 0) return node;
+      remaining -= 1;
+    }
 
-  for (const child of root.children) {
-    const match = findPerfMetricNode(child, kind);
-    if (match) return match;
-  }
+    for (const child of node.children) {
+      const match = visit(child);
+      if (match) return match;
+    }
 
-  return null;
+    return null;
+  };
+
+  return visit(root);
 };
 
 const sha256Json = async (value: object): Promise<string> => {
@@ -96,7 +103,7 @@ export const verifyParsedDataset = async (
   const columnChecks = await Promise.all(
     fieldIndexes.map(async (fieldIndex): Promise<PerfDatasetColumnCheck> => {
       const field = dataset.metricField[fieldIndex];
-      const column = dataset.metricStore.columns[fieldIndex];
+      const column = dataset.metricStore.getColumn(fieldIndex);
       if (field === undefined || column === undefined || column.length !== rowCount) {
         throw new Error(`Dataset field ${fieldIndex} is missing or has an invalid row count`);
       }
@@ -124,10 +131,8 @@ export const verifyParsedDataset = async (
   return {
     rowCount,
     fieldCount: dataset.metricField.length,
-    columnCount: dataset.metricStore.columns.length,
-    allColumnLengthsMatch: dataset.metricStore.columns.every(
-      (column) => column.length === rowCount,
-    ),
+    columnCount: dataset.metricStore.columnCount,
+    allColumnLengthsMatch: hasUniformMetricColumnLengths(dataset.metricStore),
     treeSha256: await sha256Json(dataset.metricFieldTree),
     fieldListSha256: await sha256Json(dataset.metricField),
     columnChecks,
