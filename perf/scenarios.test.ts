@@ -1,5 +1,9 @@
 import { describe, expect, test } from "vite-plus/test";
-import { metricsFromSnapshot } from "./scenarios";
+import {
+  assertR8ChartMounted,
+  metricsFromSnapshot,
+  retainedHeapAfterGarbageCollection,
+} from "./scenarios";
 import type {
   PerfCollectorSnapshot,
   PerfDurationSample,
@@ -62,6 +66,52 @@ const metricValue = (result: ReturnType<typeof metricsFromSnapshot>, key: PerfMe
   if (resultMetric === undefined) throw new Error(`Missing metric: ${key}`);
   return resultMetric.value;
 };
+
+const mountedChartSnapshot = (
+  chartListenerCount: number,
+  chartInstanceCount: number,
+): PerfCollectorSnapshot => {
+  const base = snapshot([]);
+  return {
+    ...base,
+    diagnostics: {
+      ...base.diagnostics,
+      chartListenerCount,
+      chartInstanceCount,
+    },
+  };
+};
+
+describe("R8 mounted chart lifecycle", () => {
+  test("accepts exactly one active listener and chart instance", () => {
+    expect(() => assertR8ChartMounted(mountedChartSnapshot(1, 1), 2)).not.toThrow();
+  });
+
+  test("rejects a cycle without exactly one active listener", () => {
+    expect(() => assertR8ChartMounted(mountedChartSnapshot(0, 1), 2)).toThrow(
+      "R8 cycle 2 expected exactly one active chart listener after render; received 0",
+    );
+  });
+
+  test("rejects a cycle without exactly one active chart instance", () => {
+    expect(() => assertR8ChartMounted(mountedChartSnapshot(1, 2), 3)).toThrow(
+      "R8 cycle 3 expected exactly one active chart instance after render; received 2",
+    );
+  });
+
+  test("requires a positive gc.complete retained-heap sample", () => {
+    const base = snapshot([]);
+    expect(
+      retainedHeapAfterGarbageCollection({ ...base, heaps: [heap("gc.complete", 40_000_000)] }),
+    ).toBe(40_000_000);
+    expect(() => retainedHeapAfterGarbageCollection(base)).toThrow(
+      "Garbage collection did not capture a gc.complete heap checkpoint",
+    );
+    expect(() =>
+      retainedHeapAfterGarbageCollection({ ...base, heaps: [heap("gc.complete", 0)] }),
+    ).toThrow("Garbage collection captured invalid usedJSHeapSize 0");
+  });
+});
 
 describe("metricsFromSnapshot", () => {
   test("reports independent transfer totals and zero final-store conversion", () => {

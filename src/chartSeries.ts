@@ -1,26 +1,15 @@
-import type { Data, Datum, PlotData } from "plotly.js";
 import { chartableChildNodes, isChartableNode } from "./TreeNode";
 import type { TreeNode } from "./TreeNode";
-import type { MetricColumn, MetricColumnStore } from "./models/dataset";
+import type { MetricColumn, MetricColumnStore, MetricValue } from "./models/dataset";
 
-export type LegendSetting = {
-  name: string;
-  visible: boolean;
+export type ChartSeries = {
+  readonly x: MetricColumn;
+  readonly y: MetricColumn;
+  readonly name?: string;
+  readonly markerSize: number;
 };
 
-export type ScatterGlSeries = Partial<PlotData> & {
-  type: "scattergl";
-  x: PlotData["x"];
-  y: PlotData["y"];
-  marker: {
-    symbol: "circle";
-    opacity: number;
-    size: number;
-  };
-  mode: "lines+markers";
-};
-
-export const sanitizeDatum = (datum: Datum): number | null => {
+export const sanitizeDatum = (datum: MetricValue | undefined): number | null => {
   if (datum === null || datum === undefined) {
     return null;
   }
@@ -45,46 +34,36 @@ export const buildChartTitle = (node: TreeNode, metricField: readonly string[]):
   return node.field_index < 0 ? node.path : (metricField[node.field_index] ?? node.path);
 };
 
-const toPlotlyColumn = (column: MetricColumn | undefined): PlotData["x"] => {
-  if (column === undefined) {
-    return [];
-  }
-
-  return column instanceof Float64Array ? column : Array.from(column);
-};
+const toChartColumn = (column: MetricColumn | undefined): MetricColumn => column ?? [];
 
 export const buildBaseSeries = (
   node: TreeNode,
   metricStore: MetricColumnStore,
-): ScatterGlSeries[] => {
+): ChartSeries[] => {
   if (!isChartableNode(node)) {
     return [];
   }
 
-  const x = toPlotlyColumn(metricStore.getColumn(0));
+  const x = toChartColumn(metricStore.getColumn(0));
 
   if (node.field_index < 0) {
     return chartableChildNodes(node).map(
       (leaf) =>
         ({
-          type: "scattergl",
           x,
-          y: toPlotlyColumn(metricStore.getColumn(leaf.field_index)),
+          y: toChartColumn(metricStore.getColumn(leaf.field_index)),
           name: leaf.id,
-          marker: { symbol: "circle", opacity: 1, size: 5 },
-          mode: "lines+markers",
-        }) satisfies ScatterGlSeries,
+          markerSize: 5,
+        }) satisfies ChartSeries,
     );
   }
 
   return [
     {
-      type: "scattergl",
       x,
-      y: toPlotlyColumn(metricStore.getColumn(node.field_index)),
-      marker: { symbol: "circle", opacity: 1, size: 3 },
-      mode: "lines+markers",
-    } satisfies ScatterGlSeries,
+      y: toChartColumn(metricStore.getColumn(node.field_index)),
+      markerSize: 3,
+    } satisfies ChartSeries,
   ];
 };
 
@@ -94,42 +73,4 @@ export const buildSeriesListSignature = (node: TreeNode): string => {
   }
 
   return JSON.stringify([""]);
-};
-
-export const buildLegendSettings = (series: readonly Data[]): LegendSetting[] =>
-  series.map((item) => ({
-    name: item.name || "",
-    visible: !("visible" in item) || item.visible === undefined || item.visible === true,
-  }));
-
-export const hasSameLegendSeries = (
-  previousSettings: LegendSetting[],
-  nextSettings: LegendSetting[],
-): boolean =>
-  previousSettings.length === nextSettings.length &&
-  previousSettings.every((setting, index) => setting.name === nextSettings[index]?.name);
-
-export const reconcileLegendSettings = (
-  previousSettings: LegendSetting[],
-  nextDefaultSettings: LegendSetting[],
-): LegendSetting[] => {
-  if (hasSameLegendSeries(previousSettings, nextDefaultSettings)) {
-    return previousSettings;
-  }
-
-  return nextDefaultSettings;
-};
-
-export const applyLegendVisibility = (
-  series: readonly Partial<PlotData>[],
-  legendSettings: readonly LegendSetting[],
-): Partial<PlotData>[] => {
-  return series.map((item) => {
-    const visible = legendSettings.find((setting) => setting.name === item.name)?.visible;
-
-    return {
-      ...item,
-      visible: visible || visible === undefined ? true : "legendonly",
-    };
-  });
 };

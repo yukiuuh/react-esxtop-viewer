@@ -8,60 +8,49 @@ import {
   useRef,
   useState,
 } from "react";
-import type { CSSProperties } from "react";
-import Plotly from "plotly.js-dist-min";
-import type { Config, PlotRelayoutEvent } from "plotly.js";
-import createPlotlyComponentModule from "react-plotly.js/factory.js";
-import type { Figure } from "react-plotly.js";
-import type { TreeNode } from "./TreeNode";
-import { isChartableNode } from "./TreeNode";
-import type { MetricColumnStore } from "./models/dataset";
+import { isTauri } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
 import { writeFile } from "@tauri-apps/plugin-fs";
-import { isTauri } from "@tauri-apps/api/core";
-import {
-  applyLegendVisibility,
-  buildBaseSeries,
-  buildChartTitle,
+import PlotlyChart, {
   buildLegendSettings,
+  hasSameLegendSettings,
+  PLOTLY_CHART_CLASS_NAME,
   reconcileLegendSettings,
-} from "./chartSeries";
-import type { LegendSetting } from "./chartSeries";
+} from "./adapters/plotlyAdapter";
+import type {
+  LegendSetting,
+  PlotlyChartHandle,
+  PlotlyChartRenderEvent,
+} from "./adapters/plotlyAdapter";
+import { exportChartImage } from "./chartExport";
 import {
   applyRelayoutToChartLayout,
   createBaseChartLayout,
   mergeChartLayout,
-  normalizeRelayoutEvent,
 } from "./chartLayout";
-import type { ChartLayout } from "./chartLayout";
+import type { ChartLayout, ChartRelayoutPatch } from "./chartLayout";
+import {
+  completeChartRenderMeasurement,
+  type ChartRenderCompletionState,
+  type ChartRenderMeasurement,
+} from "./chartRenderCompletion";
+import { buildBaseSeries, buildChartTitle } from "./chartSeries";
+import type { MetricColumnStore } from "./models/dataset";
 import {
   activePerfDatasetId,
   activePerfSessionId,
   perfCollector,
   recordPerfDuration,
 } from "./perf/collector";
-import { exportChartImage } from "./chartExport";
-import {
-  completeChartRenderMeasurement,
-  type ChartRenderCompletionState,
-  type ChartRenderMeasurement,
-} from "./chartRenderCompletion";
+import type { TreeNode } from "./TreeNode";
+import { isChartableNode } from "./TreeNode";
 
-const createPlotlyComponent =
-  (
-    createPlotlyComponentModule as {
-      default?: typeof createPlotlyComponentModule;
-    }
-  ).default ?? createPlotlyComponentModule;
-const Plot = createPlotlyComponent(Plotly);
-
-export type { LegendSetting };
+export type { LegendSetting } from "./adapters/plotlyAdapter";
 
 type Props = {
   node: TreeNode;
   metricStore: MetricColumnStore;
   metricField: readonly string[];
-  splitPosition: number;
   renderMeasurementToken?: number;
   onRenderMeasured?: (stats: { token: number; seriesCount: number; pointCount: number }) => void;
 };
@@ -70,13 +59,6 @@ export interface PerformanceChartHandle {
   exportToImage: () => Promise<void>;
 }
 
-const chartDivId = "plotlyChart";
-const plotStyle = { width: "100%", height: "100%" } satisfies CSSProperties;
-const plotConfig = {
-  responsive: true,
-  modeBarButtonsToRemove: ["toImage"],
-} satisfies Partial<Config>;
-
 const activeDatasetContext = () => {
   const datasetId = activePerfDatasetId();
   return datasetId === undefined ? {} : { datasetId };
@@ -84,15 +66,9 @@ const activeDatasetContext = () => {
 
 const PerformanceChart = memo(
   forwardRef<PerformanceChartHandle, Props>((props, ref) => {
-    const {
-      node,
-      metricStore,
-      metricField,
-      splitPosition,
-      renderMeasurementToken,
-      onRenderMeasured,
-    } = props;
+    const { node, metricStore, metricField, renderMeasurementToken, onRenderMeasured } = props;
     const hasNoData = !isChartableNode(node);
+    const plotlyChartRef = useRef<PlotlyChartHandle>(null);
     const chartStartedAtMs = useRef(performance.now());
     const activeRenderToken = useRef<number | undefined>(renderMeasurementToken);
     const latestRenderToken = useRef<number | undefined>(renderMeasurementToken);
@@ -102,73 +78,57 @@ const PerformanceChart = memo(
       activeRenderToken.current = renderMeasurementToken;
       chartStartedAtMs.current = performance.now();
     }
-    useImperativeHandle(ref, () => ({
-      async exportToImage() {
-        if (hasNoData) return;
-        const exportStartedAtMs = performance.now();
-        try {
-          await exportChartImage({
-            render: () =>
-              Plotly.toImage(chartDivId, {
-                format: "png",
-                width: null,
-                height: null,
-              }),
-            loadBlob: async (dataUrl) => fetch(dataUrl).then((response) => response.blob()),
-            persist: async (blob) => {
-              if (isTauri()) {
-                const path = await save({ defaultPath: "export.png" });
-                if (path) {
-                  const arrayBuffer = await blob.arrayBuffer();
-                  await writeFile(path, new Blob([arrayBuffer]).stream());
+
+    useImperativeHandle(
+      ref,
+      () => ({
+        async exportToImage() {
+          if (hasNoData) return;
+          const exportStartedAtMs = performance.now();
+          try {
+            await exportChartImage({
+              render: async () => {
+                const chart = plotlyChartRef.current;
+                if (chart === null) throw new Error("No chart is available to export");
+                return chart.exportPng();
+              },
+              loadBlob: async (dataUrl) => fetch(dataUrl).then((response) => response.blob()),
+              persist: async (blob) => {
+                if (isTauri()) {
+                  const path = await save({ defaultPath: "export.png" });
+                  if (path) {
+                    const arrayBuffer = await blob.arrayBuffer();
+                    await writeFile(path, new Blob([arrayBuffer]).stream());
+                  }
+                  return;
                 }
-                return;
-              }
 
-              const link = document.createElement("a");
-              link.download = "export.png";
-              link.href = URL.createObjectURL(blob);
-              link.click();
-              URL.revokeObjectURL(link.href);
-            },
-          });
-          recordPerfDuration("chart.export", exportStartedAtMs, {
-            sessionId: activePerfSessionId(),
-            ...activeDatasetContext(),
-          });
-          perfCollector.checkpoint({
-            checkpoint: "chart.export",
-            sessionId: activePerfSessionId(),
-            ...activeDatasetContext(),
-          });
-        } catch (error) {
-          const message = error instanceof Error ? error.message : "Chart export failed";
-          perfCollector.recordError(message);
-          console.error("Chart export failed:", error);
-          throw error;
-        }
-      },
-    }));
-
-    useEffect(() => {
-      Plotly.Plots.resize(chartDivId);
-      perfCollector.chartResized();
-    }, [splitPosition]);
-
-    useEffect(() => {
-      perfCollector.chartInstanceMounted();
-      perfCollector.chartListenerAdded();
-      return () => {
-        latestRenderToken.current = undefined;
-        renderCompletionState.current = {};
-        const chartElement = document.getElementById(chartDivId);
-        if (chartElement) {
-          Plotly.purge(chartElement);
-        }
-        perfCollector.chartListenerRemoved();
-        perfCollector.chartInstanceUnmounted();
-      };
-    }, []);
+                const link = document.createElement("a");
+                link.download = "export.png";
+                link.href = URL.createObjectURL(blob);
+                link.click();
+                URL.revokeObjectURL(link.href);
+              },
+            });
+            recordPerfDuration("chart.export", exportStartedAtMs, {
+              sessionId: activePerfSessionId(),
+              ...activeDatasetContext(),
+            });
+            perfCollector.checkpoint({
+              checkpoint: "chart.export",
+              sessionId: activePerfSessionId(),
+              ...activeDatasetContext(),
+            });
+          } catch (error) {
+            const message = error instanceof Error ? error.message : "Chart export failed";
+            perfCollector.recordError(message);
+            console.error("Chart export failed:", error);
+            throw error;
+          }
+        },
+      }),
+      [hasNoData],
+    );
 
     const title = useMemo(() => buildChartTitle(node, metricField), [node, metricField]);
     const baseSeries = useMemo(() => {
@@ -193,44 +153,21 @@ const PerformanceChart = memo(
       );
     }, [defaultLegendSettings]);
 
-    const selectedData = useMemo(
-      () => applyLegendVisibility(baseSeries, legendSettings),
-      [baseSeries, legendSettings],
-    );
     const pointCount = useMemo(
-      () =>
-        selectedData.reduce((total, series) => {
-          if (!series.y) {
-            return total;
-          }
-
-          if (Array.isArray(series.y) || ArrayBuffer.isView(series.y)) {
-            return total + series.y.length;
-          }
-
-          return total;
-        }, 0),
-      [selectedData],
+      () => baseSeries.reduce((total, series) => total + series.y.length, 0),
+      [baseSeries],
     );
-
     const plotLayout = useMemo(
-      () => ({
-        ...mergeChartLayout(layout, baseLayout),
-        ...(renderMeasurementToken === undefined
-          ? {}
-          : { datarevision: renderMeasurementToken }),
-      }),
-      [baseLayout, layout, renderMeasurementToken],
+      () => mergeChartLayout(layout, baseLayout),
+      [baseLayout, layout],
     );
     const renderMeasurement = useMemo<ChartRenderMeasurement | undefined>(() => {
-      if (hasNoData || renderMeasurementToken === undefined) {
-        return undefined;
-      }
+      if (hasNoData || renderMeasurementToken === undefined) return undefined;
 
       const startedAtMs = chartStartedAtMs.current;
       const sessionId = activePerfSessionId();
       const datasetContext = activeDatasetContext();
-      const seriesCount = selectedData.length;
+      const seriesCount = baseSeries.length;
       return {
         token: renderMeasurementToken,
         onComplete: () => {
@@ -246,75 +183,54 @@ const PerformanceChart = memo(
             ...datasetContext,
           });
           perfCollector.endScope("chart", sessionId);
-          onRenderMeasured?.({
-            token: renderMeasurementToken,
-            seriesCount,
-            pointCount,
-          });
+          onRenderMeasured?.({ token: renderMeasurementToken, seriesCount, pointCount });
         },
       };
-    }, [hasNoData, onRenderMeasured, pointCount, renderMeasurementToken, selectedData.length]);
+    }, [baseSeries.length, hasNoData, onRenderMeasured, pointCount, renderMeasurementToken]);
 
-    const completeRenderedFigure = useCallback(
-      (figure: Readonly<Figure>) => {
-        const figureToken = figure.layout.datarevision;
-        const renderedToken =
-          typeof figureToken === "number" && Number.isSafeInteger(figureToken)
-            ? figureToken
-            : undefined;
+    const handleAfterPlot = useCallback(
+      (event: PlotlyChartRenderEvent) => {
         completeChartRenderMeasurement(
           renderMeasurement,
-          renderedToken,
+          event.renderedToken,
           latestRenderToken.current,
-          figure.data === selectedData && figure.layout === plotLayout,
+          event.matchesLatestInputs,
           renderCompletionState.current,
         );
       },
-      [plotLayout, renderMeasurement, selectedData],
+      [renderMeasurement],
     );
 
-    const handlePlotInitialized = useCallback(
-      (figure: Readonly<Figure>) => {
-        completeRenderedFigure(figure);
-      },
-      [completeRenderedFigure],
-    );
-
-    const handleUpdate = useCallback(
-      (figure: Readonly<Figure>) => {
-        const nextLegendSettings = buildLegendSettings(figure.data);
-        setLegendSettings((previousSettings) =>
-          JSON.stringify(nextLegendSettings) === JSON.stringify(previousSettings)
-            ? previousSettings
-            : nextLegendSettings,
-        );
-        completeRenderedFigure(figure);
-      },
-      [completeRenderedFigure],
-    );
-
-    const handleRelayout = useCallback((event: Readonly<PlotRelayoutEvent>) => {
-      setLayout((previousLayout) =>
-        applyRelayoutToChartLayout(previousLayout, normalizeRelayoutEvent(event)),
+    const handleLegendSettingsChanged = useCallback((nextSettings: LegendSetting[]) => {
+      setLegendSettings((previousSettings) =>
+        hasSameLegendSettings(previousSettings, nextSettings) ? previousSettings : nextSettings,
       );
     }, []);
 
-    if (hasNoData) return <div id={chartDivId}></div>;
+    const handleRelayout = useCallback((patch: ChartRelayoutPatch) => {
+      setLayout((previousLayout) => applyRelayoutToChartLayout(previousLayout, patch));
+    }, []);
+
+    const handlePlotError = useCallback((error: Error) => {
+      perfCollector.recordError(error.message);
+      console.error("Plotly render failed:", error);
+    }, []);
+
+    if (hasNoData) return <div className={PLOTLY_CHART_CLASS_NAME}></div>;
 
     return (
-      <Plot
-        divId={chartDivId}
-        style={plotStyle}
-        data={selectedData}
+      <PlotlyChart
+        ref={plotlyChartRef}
+        series={baseSeries}
+        legendSettings={legendSettings}
         layout={plotLayout}
-        config={plotConfig}
-        revision={renderMeasurementToken}
-        useResizeHandler
-        // react-plotly registers plot events after the first Plotly.react. Initialization and
-        // component-driven update callbacks run after their Plotly.react and retain its inputs.
-        onInitialized={handlePlotInitialized}
-        onUpdate={handleUpdate}
+        {...(renderMeasurementToken === undefined
+          ? {}
+          : { revision: renderMeasurementToken })}
+        onAfterPlot={handleAfterPlot}
+        onLegendSettingsChanged={handleLegendSettingsChanged}
         onRelayout={handleRelayout}
+        onError={handlePlotError}
       />
     );
   }),

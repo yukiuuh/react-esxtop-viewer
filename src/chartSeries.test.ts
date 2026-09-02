@@ -1,11 +1,8 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
-  applyLegendVisibility,
   buildBaseSeries,
   buildChartTitle,
-  buildLegendSettings,
   buildSeriesListSignature,
-  reconcileLegendSettings,
   sanitizeDatum,
 } from "./chartSeries";
 import {
@@ -174,59 +171,6 @@ describe("chartSeries helpers", () => {
     expect(Array.from(store.getColumn(1) as Float64Array)).toEqual([1, 3]);
     expect(Array.from(store.getColumn(2) as Float64Array)).toEqual([2, 4]);
     expect(store.estimatedBytes).toBeGreaterThan(0);
-  });
-
-  test("applyLegendVisibility hides series marked invisible", () => {
-    const visible = applyLegendVisibility(
-      [
-        { name: "Usage", y: [1, 2] },
-        { name: "Ready", y: [3, 4] },
-      ],
-      [{ name: "Ready", visible: false }],
-    );
-
-    expect(visible[0]?.visible).toBe(true);
-    expect(visible[1]?.visible).toBe("legendonly");
-  });
-
-  test("buildLegendSettings treats Plotly legend-only traces as hidden", () => {
-    expect(
-      buildLegendSettings([
-        { name: "Usage", visible: true },
-        { name: "Ready", visible: "legendonly" },
-      ]),
-    ).toEqual([
-      { name: "Usage", visible: true },
-      { name: "Ready", visible: false },
-    ]);
-  });
-
-  test("reconcileLegendSettings preserves selection for the same series list", () => {
-    const previousSettings = [
-      { name: "Usage", visible: true },
-      { name: "Ready", visible: false },
-    ];
-    const nextDefaultSettings = buildLegendSettings([
-      { name: "Usage", y: [10, 20] },
-      { name: "Ready", y: [30, 40] },
-    ]);
-
-    expect(reconcileLegendSettings(previousSettings, nextDefaultSettings)).toBe(previousSettings);
-  });
-
-  test("reconcileLegendSettings resets selection when the series list changes", () => {
-    const previousSettings = [
-      { name: "Usage", visible: true },
-      { name: "Ready", visible: false },
-    ];
-    const nextDefaultSettings = buildLegendSettings([
-      { name: "Usage", y: [10, 20] },
-      { name: "Wait", y: [30, 40] },
-    ]);
-
-    expect(reconcileLegendSettings(previousSettings, nextDefaultSettings)).toEqual(
-      nextDefaultSettings,
-    );
   });
 
   test("buildSeriesListSignature is stable across metric paths with the same series list", () => {

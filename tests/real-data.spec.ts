@@ -195,7 +195,9 @@ test.describe("real esxtop fixture", () => {
     expect(abortSamples[0]?.durationMs).toBeLessThanOrEqual(100);
   });
 
-  test("measures each same-instance leaf switch after Plotly completes", async ({ page }) => {
+  test("measures current Plotly renders across rapid selection and keyed remounts", async ({
+    page,
+  }) => {
     const runtimeErrors: string[] = [];
     page.on("pageerror", (error) => runtimeErrors.push(`pageerror: ${error.message}`));
     page.on("console", (message) => {
@@ -241,29 +243,83 @@ test.describe("real esxtop fixture", () => {
 
     await selectLeaf(0, 1);
     await page.waitForTimeout(250);
-    const firstTitle = await page.locator("#plotlyChart .gtitle").textContent();
+    const chart = page.locator(".plotly-chart");
+    const firstTitle = await chart.locator(".gtitle").textContent();
     expect(firstTitle).toBeTruthy();
-    await page.locator("#plotlyChart").evaluate((chart) => {
-      const plotlyChart = chart as HTMLElement & {
+    await chart.evaluate((chartElement) => {
+      const plotlyChart = chartElement as HTMLElement & {
         on?: (eventName: string, callback: () => void) => void;
       };
       if (!plotlyChart.on) throw new Error("Plotly chart event emitter is unavailable");
-      chart.setAttribute("data-e2e-instance", "same-instance-leaf-switch");
-      chart.setAttribute("data-e2e-afterplot-count", "0");
+      chartElement.setAttribute("data-e2e-instance", "same-instance-leaf-switch");
+      chartElement.setAttribute("data-e2e-afterplot-count", "0");
       plotlyChart.on("plotly_afterplot", () => {
-        const count = Number.parseInt(chart.getAttribute("data-e2e-afterplot-count") ?? "0", 10);
-        chart.setAttribute("data-e2e-afterplot-count", String(count + 1));
+        const count = Number.parseInt(
+          chartElement.getAttribute("data-e2e-afterplot-count") ?? "0",
+          10,
+        );
+        const measuredCount =
+          window.__ESXTOP_PERF__
+            ?.snapshot()
+            .durations.filter(({ phase }) => phase === "chart.afterPlot").length ?? 0;
+        chartElement.setAttribute("data-e2e-afterplot-count", String(count + 1));
+        chartElement.setAttribute("data-e2e-measured-count-at-afterplot", String(measuredCount));
       });
     });
 
     await selectLeaf(1, 2);
-    await expect(page.locator("#plotlyChart .gtitle")).not.toHaveText(firstTitle ?? "");
-    await expect(page.locator("#plotlyChart")).toHaveAttribute(
+    await expect(chart.locator(".gtitle")).not.toHaveText(firstTitle ?? "");
+    await expect(chart).toHaveAttribute(
       "data-e2e-instance",
       "same-instance-leaf-switch",
     );
     await page.waitForTimeout(250);
-    await expect(page.locator("#plotlyChart")).toHaveAttribute("data-e2e-afterplot-count", "1");
+    await expect(chart).toHaveAttribute("data-e2e-afterplot-count", "1");
+    await expect(chart).toHaveAttribute("data-e2e-measured-count-at-afterplot", "2");
+    expect(
+      await page.evaluate(
+        () => window.__ESXTOP_PERF__?.snapshot().diagnostics.chartResizeCount ?? -1,
+      ),
+    ).toBe(0);
+
+    const secondTitle = await chart.locator(".gtitle").textContent();
+    const rapidSelections = await page.evaluate(async () => {
+      const driver = window.__ESXTOP_PERF_DRIVER__;
+      const first = driver?.selectMetric("leaf", 2) ?? false;
+      await new Promise<void>((resolve) => setTimeout(resolve, 0));
+      const second = driver?.selectMetric("leaf", 3) ?? false;
+      return [first, second];
+    });
+    expect(rapidSelections).toEqual([true, true]);
+    await page.waitForFunction(
+      () =>
+        (window.__ESXTOP_PERF__?.snapshot().durations ?? []).filter(
+          ({ phase }) => phase === "chart.afterPlot",
+        ).length >= 4,
+      undefined,
+      { timeout: 10 * 60 * 1000 },
+    );
+    await page.waitForTimeout(250);
+    await expect(chart.locator(".gtitle")).not.toHaveText(secondTitle ?? "");
+    await expect(chart).toHaveAttribute("data-e2e-afterplot-count", "3");
+    await expect(chart).toHaveAttribute("data-e2e-measured-count-at-afterplot", "4");
+
+    await chart.evaluate((chartElement) =>
+      chartElement.setAttribute("data-e2e-before-remount", "present"),
+    );
+    const selectedGroup = await page.evaluate(
+      () => window.__ESXTOP_PERF_DRIVER__?.selectMetric("group") ?? false,
+    );
+    expect(selectedGroup).toBe(true);
+    await page.waitForFunction(
+      () =>
+        (window.__ESXTOP_PERF__?.snapshot().durations ?? []).filter(
+          ({ phase }) => phase === "chart.afterPlot",
+        ).length >= 5,
+      undefined,
+      { timeout: 10 * 60 * 1000 },
+    );
+    await expect(chart).not.toHaveAttribute("data-e2e-before-remount", "present");
 
     const snapshot = await page.evaluate(() => window.__ESXTOP_PERF__?.snapshot());
     expect(snapshot).toBeDefined();
@@ -271,14 +327,26 @@ test.describe("real esxtop fixture", () => {
     const afterPlotSamples = snapshot.durations.filter(
       ({ phase }) => phase === "chart.afterPlot",
     );
-    expect(afterPlotSamples).toHaveLength(2);
+    expect(afterPlotSamples).toHaveLength(5);
     expect(
       afterPlotSamples.map(({ seriesCount, pointCount }) => ({ seriesCount, pointCount })),
     ).toEqual([
       { seriesCount: 1, pointCount: 100 },
       { seriesCount: 1, pointCount: 100 },
+      { seriesCount: 1, pointCount: 100 },
+      { seriesCount: 1, pointCount: 100 },
+      { seriesCount: 24, pointCount: 2_400 },
     ]);
-    expect(snapshot.diagnostics.errors).toEqual([]);
+    expect(snapshot.diagnostics.chartListenerCount).toBe(1);
+    expect(snapshot.diagnostics.chartInstanceCount).toBe(1);
+
+    await page.getByTestId("file-input").setInputFiles([]);
+    await page.waitForFunction(() => {
+      const diagnostics = window.__ESXTOP_PERF__?.snapshot().diagnostics;
+      return diagnostics?.chartListenerCount === 0 && diagnostics.chartInstanceCount === 0;
+    });
+    const clearedSnapshot = await page.evaluate(() => window.__ESXTOP_PERF__?.snapshot());
+    expect(clearedSnapshot?.diagnostics.errors).toEqual([]);
     expect(runtimeErrors).toEqual([]);
   });
 

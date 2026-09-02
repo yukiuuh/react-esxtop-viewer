@@ -1,5 +1,3 @@
-import type { Layout } from "plotly.js";
-
 export type AxisRangeValue = number | string;
 
 type ChartAxisRange = [AxisRangeValue | undefined, AxisRangeValue | undefined];
@@ -33,15 +31,6 @@ export interface ChartRelayoutPatch {
   yRangeEnd?: AxisRangeValue;
 }
 
-type PlotlyRelayoutEvent = {
-  "xaxis.autorange"?: boolean;
-  "yaxis.autorange"?: boolean;
-  "xaxis.range[0]"?: AxisRangeValue;
-  "xaxis.range[1]"?: AxisRangeValue;
-  "yaxis.range[0]"?: AxisRangeValue;
-  "yaxis.range[1]"?: AxisRangeValue;
-};
-
 export const createBaseChartLayout = (title: string): ChartLayout =>
   ({
     yaxis: { rangemode: "tozero" },
@@ -52,7 +41,7 @@ export const createBaseChartLayout = (title: string): ChartLayout =>
     font: {
       family: "var(--cds-global-typography-font-family)",
     },
-  }) satisfies Partial<Layout>;
+  }) satisfies ChartLayout;
 
 export const mergeChartLayout = (
   previousLayout: ChartLayout | undefined,
@@ -69,42 +58,6 @@ export const mergeChartLayout = (
     ...previousLayout?.yaxis,
   },
 });
-
-export const normalizeRelayoutEvent = (event: PlotlyRelayoutEvent): ChartRelayoutPatch => {
-  const patch: ChartRelayoutPatch = {};
-
-  const xAutorange = event["xaxis.autorange"];
-  if (xAutorange !== undefined) {
-    patch.xAutorange = xAutorange;
-  }
-
-  const yAutorange = event["yaxis.autorange"];
-  if (yAutorange !== undefined) {
-    patch.yAutorange = yAutorange;
-  }
-
-  const xRangeStart = event["xaxis.range[0]"];
-  if (xRangeStart !== undefined) {
-    patch.xRangeStart = xRangeStart;
-  }
-
-  const xRangeEnd = event["xaxis.range[1]"];
-  if (xRangeEnd !== undefined) {
-    patch.xRangeEnd = xRangeEnd;
-  }
-
-  const yRangeStart = event["yaxis.range[0]"];
-  if (yRangeStart !== undefined) {
-    patch.yRangeStart = yRangeStart;
-  }
-
-  const yRangeEnd = event["yaxis.range[1]"];
-  if (yRangeEnd !== undefined) {
-    patch.yRangeEnd = yRangeEnd;
-  }
-
-  return patch;
-};
 
 export const applyRelayoutToChartLayout = (
   layout: ChartLayout,

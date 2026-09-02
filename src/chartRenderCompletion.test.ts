@@ -29,6 +29,19 @@ describe("completeChartRenderMeasurement", () => {
     expect(completed).toEqual([1, 2]);
   });
 
+  test("rejects interleaved stale callbacks around one current rapid selection", () => {
+    const state: ChartRenderCompletionState = {};
+    const completed: number[] = [];
+    const first = { token: 1, onComplete: () => completed.push(1) };
+    const second = { token: 2, onComplete: () => completed.push(2) };
+
+    expect(completeChartRenderMeasurement(first, 1, 2, true, state)).toBe(false);
+    expect(completeChartRenderMeasurement(second, 2, 2, true, state)).toBe(true);
+    expect(completeChartRenderMeasurement(first, 1, 2, true, state)).toBe(false);
+    expect(completeChartRenderMeasurement(second, 2, 2, true, state)).toBe(false);
+    expect(completed).toEqual([2]);
+  });
+
   test.each([
     {
       name: "there is no pending measurement",

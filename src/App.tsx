@@ -18,21 +18,40 @@ import {
   resolveMetricSelection,
 } from "./metricSelection";
 import MultiFileMetricBrowser, { MultiFileMetricBrowserHandle } from "./MultiFileMetricBrowser";
+import type { DatasetId } from "./models/dataset";
 import PerformanceChart, { PerformanceChartHandle } from "./PerformanceChart";
 import { activePerfSessionId, perfCollector, recordPerfDuration } from "./perf/collector";
 import { findPerfMetricNode, verifyParsedDataset } from "./perf/driver";
 import { buildSeriesListSignature } from "./chartSeries";
 import { getDatasetMetricFields, getDatasetMetricStore } from "./services/fileLoadService";
 import SplitPane from "./SplitPane";
-import { filterTree, isChartableNode } from "./TreeNode";
+import { filterTree, isChartableNode, type TreeNode } from "./TreeNode";
 
 const App: React.FC = () => {
   const [state, dispatch] = useReducer(appReducer, initialState);
 
   const performanceChartRef = useRef<PerformanceChartHandle>(null);
   const metricBrowserRef = useRef<MultiFileMetricBrowserHandle>(null);
+  const datasetsRef = useRef(state.datasets);
+  datasetsRef.current = state.datasets;
+  const renderMeasurementTokenRef = useRef(state.renderMeasurementToken);
+  renderMeasurementTokenRef.current = Math.max(
+    renderMeasurementTokenRef.current,
+    state.renderMeasurementToken,
+  );
+  const nextRenderMeasurementToken = useCallback((): number => {
+    const nextToken = renderMeasurementTokenRef.current + 1;
+    if (!Number.isSafeInteger(nextToken)) {
+      throw new Error("Chart render measurement token exhausted its safe integer range");
+    }
+    renderMeasurementTokenRef.current = nextToken;
+    return nextToken;
+  }, []);
   const metricViewPerf = useMetricViewPerf();
-  const handleFileChange = useFileLoadSession(dispatch, () => metricViewPerf.reset());
+  const metricViewPerfRef = useRef(metricViewPerf);
+  metricViewPerfRef.current = metricViewPerf;
+  const resetMetricViewPerf = useCallback(() => metricViewPerfRef.current.reset(), []);
+  const handleFileChange = useFileLoadSession(dispatch, resetMetricViewPerf);
   const handleFilterKeywordChange = useCallback((filterKeyword: string) => {
     dispatch({ type: "set-filter-keyword", filterKeyword });
   }, []);
@@ -87,18 +106,18 @@ const App: React.FC = () => {
         return import.meta.env.VITE_ESXTOP_PERF_BUILD_ID ?? "";
       },
       selectMetric(kind, ordinal) {
-        const dataset = state.datasets[0];
+        const dataset = datasetsRef.current[0];
         if (!dataset) return false;
         const node = findPerfMetricNode(dataset.metricFieldTree, kind, ordinal);
         if (!node) return false;
 
-        const nextToken = state.renderMeasurementToken + 1;
+        const nextToken = nextRenderMeasurementToken();
         perfCollector.beginScope({
           scope: "chart",
           sessionId: activePerfSessionId(),
           datasetId: dataset.source.id,
         });
-        metricViewPerf.beginMeasurement({
+        metricViewPerfRef.current.beginMeasurement({
           token: nextToken,
           startedAtMs: performance.now(),
           fileName: dataset.source.fileName,
@@ -119,7 +138,7 @@ const App: React.FC = () => {
         return metricBrowserRef.current?.rowCount() ?? 0;
       },
       async verifyDataset(fieldIndexes) {
-        const dataset = state.datasets[0];
+        const dataset = datasetsRef.current[0];
         return dataset ? verifyParsedDataset(dataset, fieldIndexes) : null;
       },
       async exportChart() {
@@ -128,7 +147,7 @@ const App: React.FC = () => {
         await chart.exportToImage();
       },
       datasets() {
-        return state.datasets.map((dataset) => ({
+        return datasetsRef.current.map((dataset) => ({
           id: dataset.source.id,
           fileName: dataset.source.fileName,
           rowCount: dataset.metricStore.rowCount,
@@ -140,7 +159,7 @@ const App: React.FC = () => {
     return () => {
       delete window.__ESXTOP_PERF_DRIVER__;
     };
-  }, [metricViewPerf, state.datasets, state.renderMeasurementToken]);
+  }, [nextRenderMeasurementToken]);
   const browserResetKey = useMemo(
     () => datasetBrowserResetKey(state.datasets.map((dataset) => dataset.source.id)),
     [state.datasets],
@@ -150,17 +169,52 @@ const App: React.FC = () => {
       ? JSON.stringify([selectedDataset.source.id, buildSeriesListSignature(selectedNode)])
       : "none";
 
-  const handleExportToImage = () => {
-    void performanceChartRef.current?.exportToImage();
-  };
+  const handleSplitPositionChanged = useCallback((splitPosition: number) => {
+    dispatch({ type: "set-split-position", splitPosition });
+  }, []);
 
-  const handleMetricViewRendered = (stats: {
+  const handleMetricSelected = useCallback(
+    (node: TreeNode, datasetId: DatasetId) => {
+      if (!isChartableNode(node)) return;
+
+      const nextToken = nextRenderMeasurementToken();
+      const dataset = datasetsRef.current.find(
+        (candidate) => candidate.source.id === datasetId,
+      );
+      if (!dataset) return;
+
+      perfCollector.beginScope({
+        scope: "chart",
+        sessionId: activePerfSessionId(),
+        datasetId: dataset.source.id,
+      });
+      metricViewPerfRef.current.beginMeasurement({
+        token: nextToken,
+        startedAtMs: performance.now(),
+        fileName: dataset.source.fileName,
+        nodePath: node.path,
+        fieldIndex: node.field_index,
+      });
+      dispatch({
+        type: "select-node",
+        selection: createMetricSelection(dataset.source.id, node),
+        renderMeasurementToken: nextToken,
+      });
+    },
+    [nextRenderMeasurementToken],
+  );
+
+  const handleExportToImage = useCallback(() => {
+    void performanceChartRef.current?.exportToImage();
+  }, []);
+
+  const handleMetricViewRendered = useCallback((stats: {
     token: number;
     seriesCount: number;
     pointCount: number;
   }) => {
-    metricViewPerf.completeMeasurement(stats);
-  };
+    metricViewPerfRef.current.completeMeasurement(stats);
+  }, []);
 
   return (
     <div className="main-container">
@@ -173,9 +227,7 @@ const App: React.FC = () => {
           <div cds-layout="horizontal align:stretch gap:md wrap:none">
             <SplitPane
               initPosition={20}
-              onPositionChanged={(splitPosition) =>
-                dispatch({ type: "set-split-position", splitPosition })
-              }
+              onPositionChanged={handleSplitPositionChanged}
             >
               <MultiFileMetricBrowser
                 ref={metricBrowserRef}
@@ -183,42 +235,12 @@ const App: React.FC = () => {
                 datasets={filteredDatasets}
                 resetKey={browserResetKey}
                 selection={state.selection}
-                onSelectedChange={(node, datasetId) => {
-                  if (!isChartableNode(node)) {
-                    return;
-                  }
-
-                  const nextToken = state.renderMeasurementToken + 1;
-                  const dataset = state.datasets.find(
-                    (candidate) => candidate.source.id === datasetId,
-                  );
-                  if (!dataset) {
-                    return;
-                  }
-                  perfCollector.beginScope({
-                    scope: "chart",
-                    sessionId: activePerfSessionId(),
-                    datasetId: dataset.source.id,
-                  });
-                  metricViewPerf.beginMeasurement({
-                    token: nextToken,
-                    startedAtMs: performance.now(),
-                    fileName: dataset.source.fileName,
-                    nodePath: node.path,
-                    fieldIndex: node.field_index,
-                  });
-                  dispatch({
-                    type: "select-node",
-                    selection: createMetricSelection(dataset.source.id, node),
-                    renderMeasurementToken: nextToken,
-                  });
-                }}
+                onSelectedChange={handleMetricSelected}
               />
               {selectedNode && currentMetricStore ? (
                 <PerformanceChart
                   key={chartResetKey}
                   ref={performanceChartRef}
-                  splitPosition={state.splitPosition}
                   node={selectedNode}
                   metricStore={currentMetricStore}
                   metricField={currentMetricField}

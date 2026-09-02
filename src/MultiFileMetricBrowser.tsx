@@ -1,5 +1,14 @@
 import { CdsTree, CdsTreeItem } from "@cds/react/tree-view";
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from "react";
+import {
+  forwardRef,
+  memo,
+  useCallback,
+  useEffect,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import { TreeNode } from "./TreeNode";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { Dataset, DatasetId } from "./models/dataset";
@@ -8,7 +17,12 @@ import { CdsIcon } from "@cds/react/icon";
 import { recordPerfDuration } from "./perf/collector";
 import { createMetricSelection, datasetTreeRowKey, isSameMetricSelection } from "./metricSelection";
 import type { MetricSelection } from "./metricSelection";
-import { buildMetricBrowserRows, collectExpandedMetricRowIds } from "./metricBrowserRows";
+import {
+  buildMetricBrowserRows,
+  collectExpandedMetricRowIds,
+  type MetricBrowserRow,
+} from "./metricBrowserRows";
+import { bindMetricRowEvents } from "./metricRowEvents";
 
 ClarityIcons.addIcons(blockIcon, blocksGroupIcon, folderIcon);
 
@@ -25,9 +39,100 @@ export interface MultiFileMetricBrowserHandle {
   rowCount(): number;
 }
 
+interface MetricTreeRowProps {
+  readonly row: MetricBrowserRow;
+  readonly selected: boolean;
+  readonly height: number;
+  readonly start: number;
+  readonly onToggleExpand: (rowId: string) => void;
+  readonly onSelectNode: (node: TreeNode, datasetId: DatasetId) => void;
+}
+
+const MetricTreeRow = memo((props: MetricTreeRowProps) => {
+  const { row, selected, height, start, onToggleExpand, onSelectNode } = props;
+  const elementRef = useRef<HTMLElement | null>(null);
+  const rowRef = useRef<MetricBrowserRow | null>(row);
+  const onToggleExpandRef = useRef<MetricTreeRowProps["onToggleExpand"] | null>(onToggleExpand);
+  const onSelectNodeRef = useRef<MetricTreeRowProps["onSelectNode"] | null>(onSelectNode);
+
+  rowRef.current = row;
+  onToggleExpandRef.current = onToggleExpand;
+  onSelectNodeRef.current = onSelectNode;
+
+  const handleExpandedChange = useCallback(() => {
+    const currentRow = rowRef.current;
+    if (currentRow) onToggleExpandRef.current?.(currentRow.id);
+  }, []);
+  const handleSelectedChange = useCallback(() => {
+    const currentRow = rowRef.current;
+    if (currentRow?.isSelectable) {
+      onSelectNodeRef.current?.(currentRow.node, currentRow.datasetId);
+    }
+  }, []);
+
+  useEffect(() => {
+    const element = elementRef.current;
+    if (!element) return;
+
+    rowRef.current = row;
+    onToggleExpandRef.current = onToggleExpand;
+    onSelectNodeRef.current = onSelectNode;
+    const unbind = bindMetricRowEvents(element, {
+      onExpandedChange: handleExpandedChange,
+      onSelectedChange: handleSelectedChange,
+    });
+
+    return () => {
+      unbind();
+      rowRef.current = null;
+      onToggleExpandRef.current = null;
+      onSelectNodeRef.current = null;
+    };
+  }, [handleExpandedChange, handleSelectedChange, onSelectNode, onToggleExpand, row]);
+
+  return (
+    <CdsTreeItem
+      ref={elementRef}
+      data-testid="metric-row"
+      data-row-id={row.id}
+      data-node-path={row.node.path}
+      data-field-index={row.node.field_index}
+      data-selectable={row.isSelectable ? "true" : "false"}
+      selected={selected}
+      expanded={row.isExpanded}
+      expandable={row.node.children.length > 0}
+      style={{
+        position: "absolute",
+        top: 0,
+        left: 0,
+        width: "100%",
+        height: `${height}px`,
+        transform: `translateY(${start}px)`,
+        paddingLeft: `${row.depth * 1.2}rem`,
+        cursor: row.isSelectable ? "pointer" : "default",
+      }}
+    >
+      <CdsIcon
+        shape={
+          row.node.children.length == 0
+            ? "block"
+            : row.node.children.some((child) => child.field_index == -1)
+              ? "folder"
+              : "blocks-group"
+        }
+      />
+      {row.node.id}
+    </CdsTreeItem>
+  );
+});
+
+MetricTreeRow.displayName = "MetricTreeRow";
+
 const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((props, ref) => {
   const { loading, datasets, resetKey, selection = null, onSelectedChange } = props;
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
+  const onSelectedChangeRef = useRef<Props["onSelectedChange"]>(onSelectedChange);
+  onSelectedChangeRef.current = onSelectedChange;
 
   useEffect(() => {
     setExpandedNodes(new Set());
@@ -74,7 +179,7 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
     [datasets, flatRows.length],
   );
 
-  const handleToggleExpand = (rowId: string) => {
+  const handleToggleExpand = useCallback((rowId: string) => {
     setExpandedNodes((prev) => {
       const newSet = new Set(prev);
       if (newSet.has(rowId)) {
@@ -84,11 +189,18 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
       }
       return newSet;
     });
-  };
+  }, []);
 
-  const handleSelectNode = (node: TreeNode, datasetId: DatasetId) => {
-    onSelectedChange?.(node, datasetId);
-  };
+  const handleSelectNode = useCallback((node: TreeNode, datasetId: DatasetId) => {
+    onSelectedChangeRef.current?.(node, datasetId);
+  }, []);
+
+  useEffect(
+    () => () => {
+      onSelectedChangeRef.current = undefined;
+    },
+    [],
+  );
 
   if (loading) {
     return <></>;
@@ -113,45 +225,18 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
             const row = flatRows[virtualItem.index];
             if (!row) return null;
             return (
-              <CdsTreeItem
+              <MetricTreeRow
                 key={row.id}
-                data-testid="metric-row"
-                data-row-id={row.id}
-                data-node-path={row.node.path}
-                data-field-index={row.node.field_index}
-                data-selectable={row.isSelectable ? "true" : "false"}
+                row={row}
                 selected={
                   row.isSelectable &&
                   isSameMetricSelection(selection, createMetricSelection(row.datasetId, row.node))
                 }
-                expanded={row.isExpanded}
-                expandable={row.node.children.length > 0}
-                onExpandedChange={() => handleToggleExpand(row.id)}
-                onSelectedChange={() =>
-                  row.isSelectable && handleSelectNode(row.node, row.datasetId)
-                }
-                style={{
-                  position: "absolute",
-                  top: 0,
-                  left: 0,
-                  width: "100%",
-                  height: `${virtualItem.size}px`,
-                  transform: `translateY(${virtualItem.start}px)`,
-                  paddingLeft: `${row.depth * 1.2}rem`,
-                  cursor: row.isSelectable ? "pointer" : "default",
-                }}
-              >
-                <CdsIcon
-                  shape={
-                    row.node.children.length == 0
-                      ? "block"
-                      : row.node.children.some((child) => child.field_index == -1)
-                        ? "folder"
-                        : "blocks-group"
-                  }
-                />
-                {row.node.id}
-              </CdsTreeItem>
+                height={virtualItem.size}
+                start={virtualItem.start}
+                onToggleExpand={handleToggleExpand}
+                onSelectNode={handleSelectNode}
+              />
             );
           })}
         </CdsTree>

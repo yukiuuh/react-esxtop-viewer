@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, open, rm, stat } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
@@ -278,6 +278,22 @@ const collectorSnapshot = async (page: Page): Promise<PerfCollectorSnapshot> =>
     return collector.snapshot();
   });
 
+export const assertR8ChartMounted = (
+  snapshot: PerfCollectorSnapshot,
+  cycle: number,
+): void => {
+  if (snapshot.diagnostics.chartListenerCount !== 1) {
+    throw new Error(
+      `R8 cycle ${cycle} expected exactly one active chart listener after render; received ${snapshot.diagnostics.chartListenerCount}`,
+    );
+  }
+  if (snapshot.diagnostics.chartInstanceCount !== 1) {
+    throw new Error(
+      `R8 cycle ${cycle} expected exactly one active chart instance after render; received ${snapshot.diagnostics.chartInstanceCount}`,
+    );
+  }
+};
+
 const datasetFileNames = async (page: Page): Promise<readonly string[]> =>
   page.evaluate(
     () => window.__ESXTOP_PERF_DRIVER__?.datasets().map((dataset) => dataset.fileName) ?? [],
@@ -334,13 +350,33 @@ const selectMetric = async (page: Page, kind: "leaf" | "group"): Promise<void> =
 
 const collectGarbage = async (page: Page): Promise<number> => {
   const cdp = await page.context().newCDPSession(page);
-  await cdp.send("HeapProfiler.enable");
-  await cdp.send("HeapProfiler.collectGarbage");
+  try {
+    await cdp.send("HeapProfiler.enable");
+    await cdp.send("HeapProfiler.collectGarbage");
+  } finally {
+    await cdp.send("HeapProfiler.disable").catch(() => undefined);
+    await cdp.detach();
+  }
   await page.evaluate(() => {
     window.__ESXTOP_PERF__?.checkpoint({ checkpoint: "gc.complete" });
   });
   const snapshot = await collectorSnapshot(page);
-  return snapshot.heaps[snapshot.heaps.length - 1]?.usedJSHeapSize ?? 0;
+  return retainedHeapAfterGarbageCollection(snapshot);
+};
+
+export const retainedHeapAfterGarbageCollection = (
+  snapshot: PerfCollectorSnapshot,
+): number => {
+  const sample = snapshot.heaps[snapshot.heaps.length - 1];
+  if (sample?.checkpoint !== "gc.complete") {
+    throw new Error("Garbage collection did not capture a gc.complete heap checkpoint");
+  }
+  if (!Number.isFinite(sample.usedJSHeapSize) || sample.usedJSHeapSize <= 0) {
+    throw new Error(
+      `Garbage collection captured invalid usedJSHeapSize ${sample.usedJSHeapSize}`,
+    );
+  }
+  return sample.usedJSHeapSize;
 };
 
 const withTemporaryFixtureCopies = async <Result>(
@@ -711,6 +747,7 @@ const R8: PerfScenarioDefinition = {
       for (let cycle = 1; cycle <= 3; cycle += 1) {
         await loadFiles(page, [fixturePath]);
         await selectMetric(page, "leaf");
+        assertR8ChartMounted(await collectorSnapshot(page), cycle);
         await clearFiles(page);
         retained.push(await collectGarbage(page));
         lastSnapshot = await collectorSnapshot(page);
@@ -766,9 +803,34 @@ const R9: PerfScenarioDefinition = {
         await driver.exportChart();
       });
       const [download] = await Promise.all([downloadPromise, exportPromise]);
-      await download.createReadStream();
+      if (download.suggestedFilename() !== "export.png") {
+        throw new Error(`R9 exported an unexpected filename: ${download.suggestedFilename()}`);
+      }
+      const downloadPath = await download.path();
+      if (downloadPath === null) throw new Error("R9 did not persist the exported PNG");
       const exportDurationMs = performance.now() - exportStartedAtMs;
-      const metrics = metricsFromSnapshot(await collectorSnapshot(page));
+      const imageStats = await stat(downloadPath);
+      const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10] as const;
+      const imageHeader = Buffer.alloc(pngSignature.length);
+      const imageFile = await open(downloadPath, "r");
+      let bytesRead = 0;
+      try {
+        ({ bytesRead } = await imageFile.read(imageHeader, 0, imageHeader.length, 0));
+      } finally {
+        await imageFile.close();
+      }
+      if (
+        imageStats.size <= pngSignature.length ||
+        bytesRead !== pngSignature.length ||
+        !pngSignature.every((byte, index) => imageHeader[index] === byte)
+      ) {
+        throw new Error("R9 exported an invalid or empty PNG");
+      }
+      const snapshot = await collectorSnapshot(page);
+      if (phaseDurations(snapshot, "chart.export").length !== 1) {
+        throw new Error("R9 expected exactly one successful chart export measurement");
+      }
+      const metrics = metricsFromSnapshot(snapshot);
       upsertMetric(metrics, metric("chart.export.total.durationMs", exportDurationMs));
       return { metrics };
     }),

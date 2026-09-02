@@ -52,13 +52,13 @@ docker compose -f compose.yaml -f compose.perf.yaml run --rm \
 
 Choose the budget profile by implementation commit:
 
-| Commits   | Profile        | Purpose                                                                                           |
-| --------- | -------------- | ------------------------------------------------------------------------------------------------- |
-| 1-3, 9-10 | `standard`     | Shared load, heap, long-task, chart, and retained-heap regression gates                           |
-| 4         | `cancellation` | Standard regression gates plus session ownership, abort latency, and post-clear cleanup           |
-| 5-6       | `column`       | Integrated single-worker queue, transferred column-store memory, exact bytes, and load gates       |
-| 7         | `tree`         | Indexed field-tree build improvement and heap guard                                               |
-| 8         | `plotly`       | Rendering, listener lifecycle, and repeated-cycle retained heap                                   |
+| Commits   | Profile        | Purpose                                                                                      |
+| --------- | -------------- | -------------------------------------------------------------------------------------------- |
+| 1-3, 9-10 | `standard`     | Shared load, heap, long-task, chart, and retained-heap regression gates                      |
+| 4         | `cancellation` | Standard regression gates plus session ownership, abort latency, and post-clear cleanup      |
+| 5-6       | `column`       | Integrated single-worker queue, transferred column-store memory, exact bytes, and load gates |
+| 7         | `tree`         | Indexed field-tree build improvement and heap guard                                          |
+| 8         | `plotly`       | Rendering, listener lifecycle, and repeated-cycle retained heap                              |
 
 `perf:compare` uses the profile recorded in the current report by default. Pass
 `--profile PROFILE` only when intentionally overriding it. The `all` profile
@@ -70,25 +70,37 @@ combines every rule and is intended for a cumulative comparison against
 Load and Plotly values are medians. Peak heap, maximum long task, and retained heap are maxima.
 Durations are milliseconds and heap values are bytes.
 
-| Commit                                                              | Fixture        | Load median | Peak heap | Max long task | Leaf after-plot | Group after-plot | Retained heap |
-| ------------------------------------------------------------------- | -------------- | ----------: | --------: | ------------: | --------------: | ---------------: | ------------: |
-| `test(perf): establish real-data verification and baseline`         | `aed77252812e` |    19700.60 | 416001756 |          7897 |         1471.75 |          1706.55 |     168820564 |
-| `refactor(types): eliminate type holes and define exact boundaries` | `aed77252812e` |    18461.30 | 404653042 |          7725 |         1286.55 |          1547.20 |     168825295 |
-| `fix(state): stabilize filtering and dataset identity`              | `aed77252812e` |    15930.00 | 414467669 |          6548 |         1215.70 |          1494.95 |     168842205 |
-| `fix(load): add session ownership and cancellation`                 | `aed77252812e` |    15699.90 | 415062684 |          6355 |         1188.55 |          1560.10 |     168862327 |
-| `perf(parser): queue and transfer lazy column stores`               | `aed77252812e` |    13154.00 | 158269368 |           853 |          571.85 |           785.00 |     153665560 |
-| `perf(tree): index field-tree construction`                         | `aed77252812e` |    11147.70 | 158274365 |           853 |          580.95 |           759.80 |     153669955 |
+| Commit                                                                        | Fixture        | Load median | Peak heap | Max long task | Leaf after-plot | Group after-plot | Retained heap |
+| ----------------------------------------------------------------------------- | -------------- | ----------: | --------: | ------------: | --------------: | ---------------: | ------------: |
+| `test(perf): establish real-data verification and baseline`                   | `aed77252812e` |    19700.60 | 416001756 |          7897 |         1471.75 |          1706.55 |     168820564 |
+| `refactor(types): eliminate type holes and define exact boundaries`           | `aed77252812e` |    18461.30 | 404653042 |          7725 |         1286.55 |          1547.20 |     168825295 |
+| `fix(state): stabilize filtering and dataset identity`                        | `aed77252812e` |    15930.00 | 414467669 |          6548 |         1215.70 |          1494.95 |     168842205 |
+| `fix(load): add session ownership and cancellation`                           | `aed77252812e` |    15699.90 | 415062684 |          6355 |         1188.55 |          1560.10 |     168862327 |
+| `perf(parser): queue and transfer lazy column stores`                         | `aed77252812e` |    13154.00 | 158269368 |           853 |          571.85 |           785.00 |     153665560 |
+| `perf(tree): index field-tree construction`                                   | `aed77252812e` |    11147.70 | 158274365 |           853 |          580.95 |           759.80 |     153669955 |
+| `refactor(chart): centralize Plotly integration and measure actual rendering` | `aed77252812e` |    11161.64 | 158500398 |           840 |          542.50 |           616.50 |      40779417 |
 
 The machine-readable baseline contains every R1-R9 metric and all raw samples. The immutable
 initial baseline SHA-256 is
 `aa41934b805d25d235ca33e39f4a757c62d86d802dc9512af7cfbad4f6b33a68`; the previous baseline
-SHA-256 is `ac7c4395d9c48c86c9aa1b4f39ba0f4a9b560c94fc5aeb7e948b9b2fea1ffedc`.
+SHA-256 is `1115b3b93bc730ab7ffafdbdd082df2d2f90ff7b58329538d9e2d6f96726bff6`.
 
 Commit 7 changed sibling lookup from repeated linear scans to a construction-only lazy index. The
 real-data tree SHA-256 remained unchanged, while the R1 `worker.buildTree` median fell from
 2,557.30 ms to 1,797.30 ms (29.7%). R1 peak heap remained effectively flat at 158,274,365 bytes,
 R3/R4 stayed within their 5% rendering budgets, and every measured render retained the exact
 1 series / 100 points and 24 series / 2,400 points shapes.
+
+Commit 8 centralizes Plotly component creation, typed conversion, relayout, legend, resize, export,
+and actual `plotly_afterplot` completion in one adapter. Selected columns are copied at that final
+boundary so Plotly cannot retain the full numeric slab, while raw completion events are correlated
+by `datarevision` across rapid metric changes. The marker threshold is 1,000 aggregate points: R3
+keeps markers for 100 points and R4 uses lines for 2,400 points. R3/R4 after-plot medians improved
+by 6.6% and 18.9% respectively, with exact shapes in every run. Across every R8 run the third
+post-GC heap was at most 2.21% above the first, chart listener and instance samples were identical,
+and both returned to zero after clear. R9 produced a validated PNG with 1,838.20 ms integration
+and 1,859.21 ms end-to-end export medians. The `plotly` adjacent comparison passed all 15 checks;
+the cumulative `all` comparison passed all 91 checks.
 
 ### Commit 5/6 column-store candidate selection
 
@@ -98,11 +110,11 @@ selection uses only end-to-end load, whole-container peak, and long-task metrics
 `worker.prepareTransfer` measures response preparation; delivery through structured clone is
 included in `main.receiveWorkerResult`.
 
-| Candidate | R1 load median | R2 peak max | R1 long-task max |
-| --------- | -------------: | ----------: | ----------------: |
-| `number[]` then `Float64Array.from()` | 26725.40 | 1765687296 | 913 |
-| typed row blocks then transpose | 11698.30 | 2020917248 | 910 |
-| fixed-length column store | 11807.00 | 1918255104 | 842 |
+| Candidate                             | R1 load median | R2 peak max | R1 long-task max |
+| ------------------------------------- | -------------: | ----------: | ---------------: |
+| `number[]` then `Float64Array.from()` |       26725.40 |  1765687296 |              913 |
+| typed row blocks then transpose       |       11698.30 |  2020917248 |              910 |
+| fixed-length column store             |       11807.00 |  1918255104 |              842 |
 
 The `number[]` candidate had the lowest peak. The fixed-length candidate was within 10% of that
 minimum (8.64%) and cut R1 load median by 55.8%, so the documented selection rule chooses the

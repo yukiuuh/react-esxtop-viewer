@@ -3,7 +3,6 @@ import {
   applyRelayoutToChartLayout,
   createBaseChartLayout,
   mergeChartLayout,
-  normalizeRelayoutEvent,
 } from "./chartLayout";
 
 describe("chartLayout helpers", () => {
@@ -48,19 +47,5 @@ describe("chartLayout helpers", () => {
 
     expect(updated.xaxis?.autorange).toBe(true);
     expect(updated.xaxis?.range).toBeUndefined();
-  });
-
-  test("normalizeRelayoutEvent exposes only supported axis changes", () => {
-    expect(
-      normalizeRelayoutEvent({
-        "xaxis.range[0]": "2024-01-01T00:00:00Z",
-        "xaxis.range[1]": "2024-01-01T01:00:00Z",
-        "yaxis.autorange": true,
-      }),
-    ).toEqual({
-      xRangeStart: "2024-01-01T00:00:00Z",
-      xRangeEnd: "2024-01-01T01:00:00Z",
-      yAutorange: true,
-    });
   });
 });
