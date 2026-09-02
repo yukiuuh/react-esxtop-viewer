@@ -77,11 +77,18 @@ Durations are milliseconds and heap values are bytes.
 | `fix(state): stabilize filtering and dataset identity`              | `aed77252812e` |    15930.00 | 414467669 |          6548 |         1215.70 |          1494.95 |     168842205 |
 | `fix(load): add session ownership and cancellation`                 | `aed77252812e` |    15699.90 | 415062684 |          6355 |         1188.55 |          1560.10 |     168862327 |
 | `perf(parser): queue and transfer lazy column stores`               | `aed77252812e` |    13154.00 | 158269368 |           853 |          571.85 |           785.00 |     153665560 |
+| `perf(tree): index field-tree construction`                         | `aed77252812e` |    11147.70 | 158274365 |           853 |          580.95 |           759.80 |     153669955 |
 
 The machine-readable baseline contains every R1-R9 metric and all raw samples. The immutable
 initial baseline SHA-256 is
 `aa41934b805d25d235ca33e39f4a757c62d86d802dc9512af7cfbad4f6b33a68`; the previous baseline
-SHA-256 is `2a5260f5ac1a827739c0ace207eeed987dc340912d92199c9b273fef5af7e324`.
+SHA-256 is `ac7c4395d9c48c86c9aa1b4f39ba0f4a9b560c94fc5aeb7e948b9b2fea1ffedc`.
+
+Commit 7 changed sibling lookup from repeated linear scans to a construction-only lazy index. The
+real-data tree SHA-256 remained unchanged, while the R1 `worker.buildTree` median fell from
+2,557.30 ms to 1,797.30 ms (29.7%). R1 peak heap remained effectively flat at 158,274,365 bytes,
+R3/R4 stayed within their 5% rendering budgets, and every measured render retained the exact
+1 series / 100 points and 24 series / 2,400 points shapes.
 
 ### Commit 5/6 column-store candidate selection
 

@@ -1,6 +1,8 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
+import expectedFingerprint from "../../testdata/real/expected.json";
 import { computeEsxtopFieldTree } from "../esxtop";
 import { parseCsvHeaderLine } from "../parsers/csvFormat";
 
@@ -21,6 +23,10 @@ describe("esxtop sample fixture", () => {
     const fields = parseCsvHeaderLine(sampleHeader);
     const tree = computeEsxtopFieldTree(fields);
     const rootNames = tree.children.map((node) => node.id);
+
+    expect(createHash("sha256").update(JSON.stringify(tree), "utf8").digest("hex")).toBe(
+      expectedFingerprint.treeSha256,
+    );
 
     expect(rootNames).toContain("esxtop-host.local");
 

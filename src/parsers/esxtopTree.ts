@@ -34,6 +34,15 @@ export const computeEsxtopFieldTree = (
     children: [],
     path: "",
   };
+  const childIndexes = new WeakMap<TreeNode, Map<string, TreeNode>>();
+  const childrenById = (node: TreeNode): Map<string, TreeNode> => {
+    let index = childIndexes.get(node);
+    if (index === undefined) {
+      index = new Map();
+      childIndexes.set(node, index);
+    }
+    return index;
+  };
 
   fields.forEach((field, fieldIndex) => {
     if (onProgress && total > 0 && (fieldIndex % 100 === 0 || fieldIndex === total - 1)) {
@@ -81,7 +90,8 @@ export const computeEsxtopFieldTree = (
 
     let currentNode = root;
     segments.forEach((segment, segmentIndex) => {
-      let childNode = currentNode.children?.find((node) => node.id === segment);
+      const childIndex = childrenById(currentNode);
+      let childNode = childIndex.get(segment);
 
       if (!childNode) {
         childNode = {
@@ -90,8 +100,8 @@ export const computeEsxtopFieldTree = (
           children: [],
           path: segments.slice(0, segmentIndex + 1).join(" > "),
         };
-        currentNode.children = currentNode.children || [];
         currentNode.children.push(childNode);
+        childIndex.set(segment, childNode);
       }
 
       currentNode = childNode;

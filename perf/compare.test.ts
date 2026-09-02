@@ -419,6 +419,98 @@ describe("performance comparison", () => {
     );
   });
 
+  test("enforces inclusive tree, heap, and exact chart boundaries", () => {
+    const baseReport = createQueueReport("base", 1);
+    const base: PerfRunReport = {
+      ...baseReport,
+      scenarios: [
+        scenario("R1", [
+          metric("worker.buildTree.durationMs", [100]),
+          metric("heap.peak.bytes", [100]),
+        ]),
+        ...baseReport.scenarios.filter(
+          (candidate) => candidate.id === "R3" || candidate.id === "R4",
+        ),
+      ],
+    };
+    const current: PerfRunReport = {
+      ...base,
+      commit: "current",
+      scenarios: [
+        scenario("R1", [
+          metric("worker.buildTree.durationMs", [85]),
+          metric("worker.buildTree.count", [1]),
+          metric("heap.peak.bytes", [105]),
+        ]),
+        scenario("R3", [
+          metric("chart.afterPlot.durationMs", [105]),
+          metric("chart.series.count", [1]),
+          metric("chart.point.count", [100]),
+          metric("chart.afterPlotShapeMismatch.count", [0]),
+        ]),
+        scenario("R4", [
+          metric("chart.afterPlot.durationMs", [210]),
+          metric("chart.series.count", [24]),
+          metric("chart.point.count", [2_400]),
+          metric("chart.afterPlotShapeMismatch.count", [0]),
+        ]),
+      ],
+    };
+
+    expect(comparePerfReports(base, current, "tree").passed).toBe(true);
+
+    const regressed: PerfRunReport = {
+      ...current,
+      scenarios: current.scenarios.map((candidate) => {
+        if (candidate.id === "R1") {
+          return scenario("R1", [
+            metric("worker.buildTree.durationMs", [85.01]),
+            metric("worker.buildTree.count", [0, 2]),
+            metric("heap.peak.bytes", [105.01]),
+          ]);
+        }
+        if (candidate.id === "R3") {
+          return scenario("R3", [
+            metric("chart.afterPlot.durationMs", [105.01]),
+            metric("chart.series.count", [0, 2]),
+            metric("chart.point.count", [99, 101]),
+            metric("chart.afterPlotShapeMismatch.count", [1]),
+          ]);
+        }
+        return scenario("R4", [
+          metric("chart.afterPlot.durationMs", [210.01]),
+          metric("chart.series.count", [23, 25]),
+          metric("chart.point.count", [2_399, 2_401]),
+          metric("chart.afterPlotShapeMismatch.count", [1]),
+        ]);
+      }),
+    };
+
+    const failedRuleIds = comparePerfReports(base, regressed, "tree").checks
+      .filter((check) => check.status === "failed")
+      .map((check) => check.ruleId);
+    expect(failedRuleIds).toEqual(
+      expect.arrayContaining([
+        "tree-build-median",
+        "tree-r1-peak-heap",
+        "tree-r1-build-count-maximum",
+        "tree-r1-build-count-minimum",
+        "tree-r3-after-plot",
+        "tree-r4-after-plot",
+        "tree-r3-series-count-maximum",
+        "tree-r3-series-count-minimum",
+        "tree-r3-point-count-maximum",
+        "tree-r3-point-count-minimum",
+        "tree-r3-after-plot-shape-mismatches",
+        "tree-r4-series-count-maximum",
+        "tree-r4-series-count-minimum",
+        "tree-r4-point-count-maximum",
+        "tree-r4-point-count-minimum",
+        "tree-r4-after-plot-shape-mismatches",
+      ]),
+    );
+  });
+
   test("rejects comparisons from different CPUs", () => {
     const base = createQueueReport("base", 1);
     const current = {
