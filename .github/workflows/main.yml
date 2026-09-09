@@ -99,6 +99,20 @@ jobs:
             workspace yarn verify:real 2>&1 \
             | tee artifacts/diagnostics/playwright-console.log
 
+      - name: Record canonical production bundle metrics
+        id: bundle_budget
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace yarn build:budget \
+            --revision "${GITHUB_SHA}" \
+            --output artifacts/perf/build-budget.json 2>&1 \
+            | tee artifacts/diagnostics/build-budget-console.log
+
       - name: Build the web application in Docker
         id: web_build
         if: ${{ always() && steps.docker_image.outcome == 'success' }}
@@ -183,6 +197,8 @@ jobs:
           path: |
             artifacts/perf/current.json
             artifacts/perf/current.md
+            artifacts/perf/build-budget.json
+            artifacts/perf/build-budget.md
             artifacts/perf/type-holes.json
 
       - name: Upload Playwright and runtime diagnostics
@@ -195,6 +211,7 @@ jobs:
           path: |
             artifacts/playwright/**
             artifacts/diagnostics/playwright-console.log
+            artifacts/diagnostics/build-budget-console.log
             artifacts/diagnostics/perf-console.log
             artifacts/diagnostics/worker-failures.log
 

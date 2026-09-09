@@ -116,7 +116,7 @@ export const reconcileLegendSettings = (
 
 const compactPlotlyColumn = (
   column: MetricColumn,
-  cache: Map<MetricColumn, PlotData["x"]>,
+  cache: WeakMap<MetricColumn, PlotData["x"]>,
 ): PlotData["x"] => {
   const cached = cache.get(column);
   if (cached !== undefined) return cached;
@@ -128,10 +128,10 @@ const compactPlotlyColumn = (
 
 export const buildPlotlyBaseSeries = (
   series: readonly ChartSeries[],
+  columns: WeakMap<MetricColumn, PlotData["x"]> = new WeakMap(),
 ): ScatterGlBaseSeries[] => {
   const totalPointCount = series.reduce((total, item) => total + item.y.length, 0);
   const mode = totalPointCount <= MARKER_POINT_LIMIT ? "lines+markers" : "lines";
-  const columns = new Map<MetricColumn, PlotData["x"]>();
 
   return series.map((item) =>
     ({
@@ -336,7 +336,11 @@ export const consumePlotlyUpdateFallback = <Render extends PendingPlotlyRender>(
 
 const PlotlyChart = memo(
   forwardRef<PlotlyChartHandle, PlotlyChartProps>((props, ref) => {
-    const compactSeries = useMemo(() => buildPlotlyBaseSeries(props.series), [props.series]);
+    const columnCacheRef = useRef(new WeakMap<MetricColumn, PlotData["x"]>());
+    const compactSeries = useMemo(
+      () => buildPlotlyBaseSeries(props.series, columnCacheRef.current),
+      [props.series],
+    );
     const data = useMemo<Data[]>(
       () => applyLegendVisibility(compactSeries, props.legendSettings),
       [compactSeries, props.legendSettings],

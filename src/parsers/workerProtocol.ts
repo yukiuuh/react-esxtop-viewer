@@ -10,6 +10,7 @@ export const METRIC_COLUMN_STORE_LAYOUT = "float64-column-major-v1" as const;
 // Bump this whenever header decoding or field-tree semantics change. A cached
 // schema is reusable only within the exact layout contract.
 export const METRIC_SCHEMA_LAYOUT = "esxtop-field-tree-v1" as const;
+export const METRIC_SCHEMA_TRANSFER_LAYOUT = "esxtop-field-tree-flat-v2" as const;
 
 export interface KnownMetricSchema {
   readonly layout: typeof METRIC_SCHEMA_LAYOUT;
@@ -48,6 +49,19 @@ export type ParsedMetricSchemaTransfer =
       readonly layout: typeof METRIC_SCHEMA_LAYOUT;
       readonly headerSha256: HeaderSha256;
       readonly fieldCount: number;
+    }
+  | {
+      readonly type: "flat";
+      readonly layout: typeof METRIC_SCHEMA_LAYOUT;
+      readonly transferLayout: typeof METRIC_SCHEMA_TRANSFER_LAYOUT;
+      readonly headerSha256: HeaderSha256;
+      readonly fieldCount: number;
+      readonly stringBytes: ArrayBuffer;
+      readonly fieldStringIndexes: ArrayBuffer;
+      readonly nodeIdStringIndexes: ArrayBuffer;
+      readonly nodePathStringIndexes: ArrayBuffer;
+      readonly nodeFieldIndexes: ArrayBuffer;
+      readonly nodeParentIndexes: ArrayBuffer;
     };
 
 export interface ParsedMetricTransfer {

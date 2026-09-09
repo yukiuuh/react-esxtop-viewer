@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vite-plus/test";
-import { computeEsxtopFieldTree } from "./esxtop";
+import { computeEsxtopFieldTree } from "./esxtopTree";
 
 describe("computeEsxtopFieldTree", () => {
   test("builds nested nodes for esxtop fields", () => {

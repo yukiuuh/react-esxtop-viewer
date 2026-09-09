@@ -336,20 +336,40 @@ const clearFiles = async (page: Page): Promise<void> => {
   await waitForDatasets(page, []);
 };
 
-const selectMetric = async (page: Page, kind: "leaf" | "group"): Promise<void> => {
-  const selected = await page.evaluate((selectionKind) => {
-    return window.__ESXTOP_PERF_DRIVER__?.selectMetric(selectionKind) ?? false;
-  }, kind);
-  if (!selected) throw new Error(`No ${kind} metric is available in the fixture`);
+const selectMetric = async (
+  page: Page,
+  kind: "leaf" | "group",
+  ordinal = 0,
+  previousAfterPlotCount?: number,
+): Promise<number> => {
+  const { startedAtMs, baselineAfterPlotCount } = await page.evaluate(
+    ({ selectionKind, selectionOrdinal, previousCount }) => {
+      const startedAt = performance.now();
+      const baselineAfterPlotCount =
+        previousCount ??
+        (window.__ESXTOP_PERF__?.snapshot().durations.filter(
+          (sample) => sample.phase === "chart.afterPlot",
+        ).length ?? 0);
+      const selected =
+        window.__ESXTOP_PERF_DRIVER__?.selectMetric(selectionKind, selectionOrdinal) ?? false;
+      if (!selected) throw new Error(`No ${selectionKind} metric is available in the fixture`);
+      return { startedAtMs: startedAt, baselineAfterPlotCount };
+    },
+    { selectionKind: kind, selectionOrdinal: ordinal, previousCount: previousAfterPlotCount },
+  );
 
   await page.waitForFunction(
-    () =>
-      window.__ESXTOP_PERF__
-        ?.snapshot()
-        .durations.some((sample) => sample.phase === "chart.afterPlot") ?? false,
-    undefined,
+    (minimumAfterPlotCount) => {
+      const afterPlotCount =
+        window.__ESXTOP_PERF__?.snapshot().durations.filter(
+          (sample) => sample.phase === "chart.afterPlot",
+        ).length ?? 0;
+      return afterPlotCount > minimumAfterPlotCount;
+    },
+    baselineAfterPlotCount,
     { timeout: SCENARIO_TIMEOUT_MS },
   );
+  return await page.evaluate((startedAt) => performance.now() - startedAt, startedAtMs);
 };
 
 const settleAnimationFrames = async (page: Page): Promise<void> => {
@@ -584,13 +604,21 @@ const chartScenario = (
       if (id === "R3") await dragSplitPaneFromInitialPosition(page);
       const snapshot = await collectorSnapshot(page);
       if (id === "R3") assertR3SplitInteraction(snapshot);
+      const metrics = metricsFromSnapshot(snapshot, {
+        expectedChartShape:
+          kind === "leaf"
+            ? { seriesCount: 1, pointCount: 100 }
+            : { seriesCount: 24, pointCount: 2_400 },
+      });
+      const switchDurationMs = await selectMetric(
+        page,
+        kind,
+        1,
+        snapshot.durations.filter((sample) => sample.phase === "chart.afterPlot").length,
+      );
+      upsertMetric(metrics, metric("chart.metricSwitch.durationMs", switchDurationMs));
       return {
-        metrics: metricsFromSnapshot(snapshot, {
-          expectedChartShape:
-            kind === "leaf"
-              ? { seriesCount: 1, pointCount: 100 }
-              : { seriesCount: 24, pointCount: 2_400 },
-        }),
+        metrics,
       };
     }),
 });

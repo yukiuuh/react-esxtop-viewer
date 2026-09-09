@@ -5,6 +5,8 @@ import { esxtopParser } from "./esxtopParser";
 import {
   METRIC_COLUMN_STORE_LAYOUT,
   METRIC_SCHEMA_LAYOUT,
+  METRIC_SCHEMA_TRANSFER_LAYOUT,
+  type ParsedMetricSchemaTransfer,
   type ParseWorkerCommand,
   type ParseWorkerRequest,
   type ParseWorkerResponse,
@@ -122,6 +124,25 @@ const requireDoneResponse = (
   const response = createResponse("done", request);
   if (response.type !== "done") throw new Error("Expected a done response");
   return response;
+};
+
+type FlatMetricSchema = Extract<ParsedMetricSchemaTransfer, { readonly type: "flat" }>;
+
+const createFlatMetricSchema = (): FlatMetricSchema => {
+  const strings = ["Timestamp", "Metric", "root"];
+  return {
+    type: "flat",
+    layout: METRIC_SCHEMA_LAYOUT,
+    transferLayout: METRIC_SCHEMA_TRANSFER_LAYOUT,
+    headerSha256: HEADER_SHA256,
+    fieldCount: 2,
+    stringBytes: new TextEncoder().encode(JSON.stringify(strings)).buffer,
+    fieldStringIndexes: new Uint32Array([0, 1]).buffer,
+    nodeIdStringIndexes: new Uint32Array([2, 1]).buffer,
+    nodePathStringIndexes: new Uint32Array([2, 1]).buffer,
+    nodeFieldIndexes: new Int32Array([-1, 1]).buffer,
+    nodeParentIndexes: new Int32Array([-1, 0]).buffer,
+  };
 };
 
 const emitSuccessfulResult = (
@@ -313,6 +334,48 @@ describe("esxtopParser worker lifecycle", () => {
     expect(worker.onerror).toBeNull();
     expect(worker.onmessageerror).toBeNull();
     expect(perfCollector.snapshot().diagnostics.transferBytes).toBe(Float64Array.BYTES_PER_ELEMENT);
+  });
+
+  test("decodes a flat schema transfer and preserves the tree shape", async () => {
+    const { parsePromise, request, worker } = startParse();
+    const done = requireDoneResponse(request);
+    const flatSchema = createFlatMetricSchema();
+    worker.emitMessage({
+      ...done,
+      result: { ...done.result, schema: flatSchema },
+    });
+
+    const result = await parsePromise;
+    expect(result.fields).toEqual(["Timestamp", "Metric"]);
+    expect(result.fieldTree).toEqual({
+      id: "root",
+      path: "root",
+      field_index: -1,
+      children: [{ id: "Metric", path: "Metric", field_index: 1, children: [] }],
+    });
+  });
+
+  test.each([
+    ["transfer layout", { transferLayout: "unknown-layout" }, "malformed flat schema"],
+    ["string table", { stringBytes: new Uint8Array([0]).buffer }, "malformed flat schema"],
+    [
+      "parent index",
+      { nodeParentIndexes: new Int32Array([-1, 2]).buffer },
+      "invalid node metadata",
+    ],
+    ["field index", { nodeFieldIndexes: new Int32Array([-1, 2]).buffer }, "invalid node metadata"],
+  ] as const)("rejects a flat schema with invalid %s", async (_label, schemaPatch, message) => {
+    const { parsePromise, request, worker } = startParse();
+    const done = requireDoneResponse(request);
+    worker.emitMessage({
+      ...done,
+      result: {
+        ...done.result,
+        schema: { ...createFlatMetricSchema(), ...schemaPatch },
+      },
+    });
+
+    await expect(parsePromise).rejects.toThrow(message);
   });
 
   test("reuses a validated schema only after offering its digest in the same session", async () => {

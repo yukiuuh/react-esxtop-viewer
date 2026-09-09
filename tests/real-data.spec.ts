@@ -360,7 +360,7 @@ test.describe("real esxtop fixture", () => {
     expect(abortSamples[0]?.durationMs).toBeLessThanOrEqual(100);
   });
 
-  test("measures current Plotly renders across rapid selection and keyed remounts", async ({
+  test("measures current Plotly renders across rapid selection and chart reuse", async ({
     page,
   }) => {
     const runtimeErrors: string[] = [];
@@ -484,7 +484,7 @@ test.describe("real esxtop fixture", () => {
       undefined,
       { timeout: 10 * 60 * 1000 },
     );
-    await expect(chart).not.toHaveAttribute("data-e2e-before-remount", "present");
+    await expect(chart).toHaveAttribute("data-e2e-before-remount", "present");
 
     const snapshot = await page.evaluate(() => window.__ESXTOP_PERF__?.snapshot());
     expect(snapshot).toBeDefined();

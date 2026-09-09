@@ -33,16 +33,6 @@ export const findTreeNodeByPath = (root: TreeNode, path: string): TreeNode | nul
   return null;
 };
 
-// eslint-disable-next-line @typescript-eslint/no-unused-vars
-const deepCopy = (node: TreeNode): TreeNode => {
-  return {
-    id: node.id,
-    field_index: node.field_index,
-    children: (node.children || []).map((x) => deepCopy(x)),
-    path: node.path,
-  };
-};
-
 const filterTree = (tree: TreeNode, filterString?: string): TreeNode => {
   const MIN_FILTER_STRING = 2;
   const isCaseInsensitive = filterString?.toLowerCase() == filterString;

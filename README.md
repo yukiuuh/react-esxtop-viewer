@@ -85,6 +85,12 @@ GitHub Actions runs the same R1-R9 scenarios as monitoring data with CPUs `0-1`,
 environment metadata before the run. These hosted-runner results are uploaded
 for trend tracking and must not replace the formal 8-CPU/12-GiB baseline.
 
+The current parser counts row dimensions once, transfers numeric columns and a
+compact flat field-tree schema from the parser Worker, and keeps one Plotly
+instance mounted while metrics change. Legend and zoom state are preserved when
+the series-name order stays the same and reset when it changes. R3/R4 also
+record `chart.metricSwitch.durationMs` for a second metric selection.
+
 ## Web build
 
 Build the static web application in the workspace container:
@@ -92,6 +98,21 @@ Build the static web application in the workspace container:
 ```sh
 docker compose run --rm workspace yarn build
 ```
+
+Record the canonical production bundle size and build duration, writing paired
+JSON and Markdown reports to `.perf/build-budget.*`:
+
+```sh
+docker compose run --rm workspace yarn build:budget \
+  --revision commit-sha-or-label
+```
+
+The canonical build uses an empty `BASE_PATH` and disables performance
+instrumentation. The report compares the uncompressed total under
+`dist/assets/**` with the C9 reference (5,999,731 bytes) for visibility; bundle
+size is not a pass/fail threshold. Build failures and missing/invalid artifacts
+still fail. This check is separate from the GitHub Pages build, which uses the
+repository subpath as `BASE_PATH` on deployment.
 
 Build the deployable nginx image with the `runtime` target:
 

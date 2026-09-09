@@ -7,6 +7,7 @@
   "scripts": {
     "dev": "vp dev",
     "build": "tsc && vp build",
+    "build:budget": "tsx scripts/build-budget.ts --baseline perf/baselines/build-c9.json",
     "typecheck": "tsc --noEmit",
     "check:type-holes": "tsx scripts/check-type-holes.ts --mode enforce",
     "test:unit": "vp test",
@@ -15,7 +16,7 @@
     "perf:real": "tsx perf/run.ts",
     "perf:compare": "tsx perf/compare.ts",
     "perf:update-baseline": "tsx perf/update-baseline.ts",
-    "check": "yarn typecheck && yarn check:type-holes && vp lint && yarn test:unit && yarn verify:real && vp build",
+    "check": "yarn typecheck && yarn check:type-holes && vp lint && yarn test:unit && yarn verify:real && yarn build:budget",
     "lint": "vp lint",
     "preview": "vp preview",
     "format": "vp fmt"

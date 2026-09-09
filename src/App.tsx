@@ -21,7 +21,6 @@ import type { DatasetId } from "./models/dataset";
 import PerformanceChart, { PerformanceChartHandle } from "./PerformanceChart";
 import { activePerfSessionId, perfCollector, recordPerfDuration } from "./perf/collector";
 import { findPerfMetricNode, verifyParsedDataset } from "./perf/driver";
-import { buildSeriesListSignature } from "./chartSeries";
 import { getDatasetMetricFields, getDatasetMetricStore } from "./services/fileLoadService";
 import SplitPane from "./SplitPane";
 import { filterTree, isChartableNode, type TreeNode } from "./TreeNode";
@@ -163,11 +162,6 @@ const App: React.FC = () => {
     () => datasetBrowserResetKey(state.datasets.map((dataset) => dataset.source.id)),
     [state.datasets],
   );
-  const chartResetKey =
-    selectedNode && selectedDataset
-      ? JSON.stringify([selectedDataset.source.id, buildSeriesListSignature(selectedNode)])
-      : "none";
-
   const handleSplitPositionChanged = useCallback((splitPosition: number) => {
     perfCollector.splitPositionCommitted();
     dispatch({ type: "set-split-position", splitPosition });
@@ -237,10 +231,10 @@ const App: React.FC = () => {
                 selection={state.selection}
                 onSelectedChange={handleMetricSelected}
               />
-              {selectedNode && currentMetricStore ? (
+              {selectedNode && selectedDataset && currentMetricStore ? (
                 <PerformanceChart
-                  key={chartResetKey}
                   ref={performanceChartRef}
+                  datasetId={selectedDataset.source.id}
                   node={selectedNode}
                   metricStore={currentMetricStore}
                   metricField={currentMetricField}

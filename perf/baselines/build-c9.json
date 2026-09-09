@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "kind": "baseline",
+  "generatedAt": "2026-09-02T13:42:14.840Z",
+  "revision": "cdd0b91ed7665d709cf02bbf2f2f3a6e76c47e52",
+  "definition": {
+    "command": "vp build",
+    "mode": "production",
+    "basePath": "",
+    "performanceInstrumentation": false,
+    "assetsDirectory": "dist/assets",
+    "sizeAccounting": "uncompressed regular-file byte total"
+  },
+  "metrics": {
+    "bundle.size.bytes": 5999731,
+    "build.durationMs": 20120
+  },
+  "files": [
+    { "path": "ClarityCity-Light-BzLb5ByT.woff", "sizeBytes": 20828 },
+    { "path": "ClarityCity-Light-TFDnuouV.woff2", "sizeBytes": 16688 },
+    { "path": "ClarityCity-Medium-CdYL9fTR.woff2", "sizeBytes": 17092 },
+    { "path": "ClarityCity-Medium-CoaeU-Xi.woff", "sizeBytes": 21172 },
+    { "path": "ClarityCity-Regular-BDEYHf3s.woff", "sizeBytes": 20884 },
+    { "path": "ClarityCity-Regular-ClSoOy4U.woff2", "sizeBytes": 16856 },
+    { "path": "ClarityCity-SemiBold-C8mIDdcZ.woff", "sizeBytes": 21344 },
+    { "path": "ClarityCity-SemiBold-DvaYccvu.woff2", "sizeBytes": 17252 },
+    { "path": "esxtopParser.worker-CsMl5uLI.js", "sizeBytes": 8696 },
+    { "path": "index-BNkmHf8Y.js", "sizeBytes": 4904219 },
+    { "path": "index-BbgK_ApN.css", "sizeBytes": 934700 }
+  ]
+}

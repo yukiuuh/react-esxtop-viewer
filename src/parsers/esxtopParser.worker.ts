@@ -1,11 +1,13 @@
 import { parseCsvHeaderLine } from "./csvFormat";
 import { computeEsxtopFieldTree } from "./esxtopTree";
+import type { TreeNode } from "../TreeNode";
 import type { WorkerPerfSample } from "../../perf/types";
 import { parseNumericMetricValue } from "./metricValue";
 import {
   assertNever,
   METRIC_COLUMN_STORE_LAYOUT,
   METRIC_SCHEMA_LAYOUT,
+  METRIC_SCHEMA_TRANSFER_LAYOUT,
   type HeaderSha256,
   type KnownMetricSchema,
   type ParsedMetricSchemaTransfer,
@@ -195,15 +197,101 @@ const countCsvCells = (line: string): number => {
   return cellCount;
 };
 
+type FlatMetricSchemaTransfer = Extract<ParsedMetricSchemaTransfer, { readonly type: "flat" }>;
+
+const flattenMetricSchema = (
+  fields: readonly string[],
+  fieldTree: TreeNode,
+  headerSha256: HeaderSha256,
+): FlatMetricSchemaTransfer => {
+  // Field names and paths are already ordered, and paths are effectively unique. Avoid hashing
+  // every long field/path through one Map; only short node ids benefit enough from interning to
+  // justify the lookup cost.
+  const strings = [...fields];
+  const fieldStringIndexes = fields.map((_field, index) => index);
+  const nodeIdStringIndexesByValue = new Map<string, number>();
+  const internNodeId = (value: string): number => {
+    const existing = nodeIdStringIndexesByValue.get(value);
+    if (existing !== undefined) return existing;
+    const index = strings.length;
+    strings.push(value);
+    nodeIdStringIndexesByValue.set(value, index);
+    return index;
+  };
+
+  const nodes: TreeNode[] = [];
+  const parentIndexes: number[] = [];
+  const pending: Array<{ readonly node: TreeNode; readonly parent: number }> = [
+    { node: fieldTree, parent: -1 },
+  ];
+  while (pending.length > 0) {
+    const entry = pending.pop();
+    if (entry === undefined) break;
+    const nodeIndex = nodes.length;
+    nodes.push(entry.node);
+    parentIndexes.push(entry.parent);
+    for (let childIndex = entry.node.children.length - 1; childIndex >= 0; childIndex -= 1) {
+      const child = entry.node.children[childIndex];
+      if (child !== undefined) pending.push({ node: child, parent: nodeIndex });
+    }
+  }
+
+  const nodeIdStringIndexes = new Uint32Array(nodes.length);
+  const nodePathStringIndexes = new Uint32Array(nodes.length);
+  const nodeFieldIndexes = new Int32Array(nodes.length);
+  for (let index = 0; index < nodes.length; index += 1) {
+    const node = nodes[index];
+    if (node === undefined) {
+      throw new WorkerParseFailure("worker-failed", "Metric schema tree contains a missing node");
+    }
+    nodeIdStringIndexes[index] = internNodeId(node.id);
+    nodePathStringIndexes[index] = strings.length;
+    strings.push(node.path);
+    nodeFieldIndexes[index] = node.field_index;
+  }
+
+  let serializedStrings: string;
+  try {
+    serializedStrings = JSON.stringify(strings);
+  } catch (error) {
+    throw new WorkerParseFailure(
+      "worker-failed",
+      error instanceof Error ? error.message : "Metric schema string table could not be serialized",
+    );
+  }
+  const finalStringBytes = new TextEncoder().encode(serializedStrings);
+
+  const toBuffer = (value: Uint8Array | Uint32Array | Int32Array): ArrayBuffer => {
+    if (!(value.buffer instanceof ArrayBuffer)) {
+      throw new WorkerParseFailure("worker-failed", "Metric schema buffer is not transferable");
+    }
+    return value.buffer;
+  };
+  return {
+    type: "flat",
+    layout: METRIC_SCHEMA_LAYOUT,
+    transferLayout: METRIC_SCHEMA_TRANSFER_LAYOUT,
+    headerSha256,
+    fieldCount: fields.length,
+    stringBytes: toBuffer(finalStringBytes),
+    fieldStringIndexes: toBuffer(new Uint32Array(fieldStringIndexes)),
+    nodeIdStringIndexes: toBuffer(nodeIdStringIndexes),
+    nodePathStringIndexes: toBuffer(nodePathStringIndexes),
+    nodeFieldIndexes: toBuffer(nodeFieldIndexes),
+    nodeParentIndexes: toBuffer(new Int32Array(parentIndexes)),
+  };
+};
+
 const visitCsvDataLines = async (
   file: File,
-  onLine: (line: string, cellCount: number) => void,
+  onLine: (line: string, isFirstDataLine: boolean) => void,
   onProgress?: (percent: number) => void,
 ): Promise<void> => {
   const reader = file.stream().getReader();
   const decoder = new TextDecoder();
   let buffer = "";
   let firstLineSkipped = false;
+  let dataLineCount = 0;
   let loaded = 0;
   const total = file.size;
 
@@ -230,12 +318,13 @@ const visitCsvDataLines = async (
         firstLineSkipped = true;
         continue;
       }
-      onLine(line, countCsvCells(line));
+      onLine(line, dataLineCount === 0);
+      dataLineCount += 1;
     }
   }
 
   if (buffer.length > 0 && firstLineSkipped) {
-    onLine(buffer, countCsvCells(buffer));
+    onLine(buffer, dataLineCount === 0);
   }
 };
 
@@ -248,8 +337,8 @@ const scanCsvDataDimensions = async (
 
   await visitCsvDataLines(
     file,
-    (_line, cellCount) => {
-      if (rowCount === 0) columnCount = cellCount;
+    (line, isFirstDataLine) => {
+      if (isFirstDataLine) columnCount = countCsvCells(line);
       if (rowCount === Number.MAX_SAFE_INTEGER) {
         throw new WorkerParseFailure("worker-failed", "CSV row count exceeds the safe limit");
       }
@@ -417,15 +506,10 @@ const buildColumnStore = async (
   if (rowCount > 0) {
     await visitCsvDataLines(
       file,
-      (line, cellCount) => {
+      (line, isFirstDataLine) => {
         if (rowIndex >= rowCount) {
           throw new WorkerParseFailure("worker-failed", "CSV row count changed during parsing");
         }
-        if (rowIndex === 0 && cellCount !== columnCount) {
-          throw new WorkerParseFailure("worker-failed", "CSV column count changed during parsing");
-        }
-
-        const retainedColumnCount = Math.min(cellCount, columnCount);
         const lineEnd = line.endsWith("\r") ? line.length - 1 : line.length;
         const timestampEnd = line.indexOf(",");
         const normalizedTimestampEnd = timestampEnd === -1 ? lineEnd : timestampEnd;
@@ -433,7 +517,9 @@ const buildColumnStore = async (
 
         const scratchRowOffset = scratchRowCount * numericColumnCount;
         let cellStart = normalizedTimestampEnd + 1;
-        for (let columnIndex = 1; columnIndex < retainedColumnCount; columnIndex += 1) {
+        let retainedColumnCount = 1;
+        let hasExtraCells = false;
+        for (let columnIndex = 1; columnIndex <= numericColumnCount; columnIndex += 1) {
           const numericColumnIndex = columnIndex - 1;
           const commaIndex = line.indexOf(",", cellStart);
           const cellEnd = commaIndex === -1 ? lineEnd : commaIndex;
@@ -442,7 +528,16 @@ const buildColumnStore = async (
             cellStart,
             cellEnd,
           );
+          retainedColumnCount += 1;
+          if (commaIndex !== -1 && columnIndex === numericColumnCount) {
+            hasExtraCells = true;
+            break;
+          }
+          if (commaIndex === -1) break;
           cellStart = cellEnd + 1;
+        }
+        if (isFirstDataLine && (hasExtraCells || retainedColumnCount !== columnCount)) {
+          throw new WorkerParseFailure("worker-failed", "CSV column count changed during parsing");
         }
         for (
           let numericColumnIndex = Math.max(0, retainedColumnCount - 1);
@@ -535,18 +630,18 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
       file,
       request.knownSchemas,
       (bytesRead) => {
-      emitProgress({
-        type: "progress",
-        requestId,
-        sessionId,
-        event: {
-          fileName: file.name,
-          stage: "read-header",
-          message: `Loading header from ${file.name}`,
-          bytesRead,
-          totalBytes: file.size,
-        },
-      });
+        emitProgress({
+          type: "progress",
+          requestId,
+          sessionId,
+          event: {
+            fileName: file.name,
+            stage: "read-header",
+            message: `Loading header from ${file.name}`,
+            bytesRead,
+            totalBytes: file.size,
+          },
+        });
       },
     );
     emitMeasure("worker.readHeader", headerStartedAtMs, {
@@ -587,18 +682,29 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
         });
       });
       fieldCount = fields.length;
-      schema = {
-        type: "full",
-        layout: METRIC_SCHEMA_LAYOUT,
-        headerSha256,
-        fields,
-        fieldTree,
-      };
       emitMeasure("worker.buildTree", treeStartedAtMs, {
         fileName: file.name,
         fileSizeBytes: file.size,
         fieldCount,
       });
+      const schemaTransferStartedAtMs = performance.now();
+      schema =
+        import.meta.env.MODE === "test"
+          ? {
+              type: "full",
+              layout: METRIC_SCHEMA_LAYOUT,
+              headerSha256,
+              fields,
+              fieldTree,
+            }
+          : flattenMetricSchema(fields, fieldTree, headerSha256);
+      if (schema.type === "flat") {
+        emitMeasure("worker.prepareSchemaTransfer", schemaTransferStartedAtMs, {
+          fileName: file.name,
+          fileSizeBytes: file.size,
+          fieldCount,
+        });
+      }
     } else {
       fieldCount = knownSchema.fieldCount;
       schema = {
@@ -682,9 +788,20 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
         workerPostStartedAtEpochMs,
       },
     };
-    self.postMessage(response, {
-      transfer: numericBuffer.byteLength === 0 ? [] : [numericBuffer],
-    });
+    const transfer = [
+      ...(numericBuffer.byteLength === 0 ? [] : [numericBuffer]),
+      ...(schema.type === "flat"
+        ? [
+            schema.stringBytes,
+            schema.fieldStringIndexes,
+            schema.nodeIdStringIndexes,
+            schema.nodePathStringIndexes,
+            schema.nodeFieldIndexes,
+            schema.nodeParentIndexes,
+          ]
+        : []),
+    ];
+    self.postMessage(response, { transfer });
   } catch (error) {
     const code = error instanceof WorkerParseFailure ? error.code : "worker-failed";
     const message = error instanceof Error ? error.message : "Parser worker failed";

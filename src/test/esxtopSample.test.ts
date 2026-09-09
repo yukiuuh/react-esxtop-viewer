@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, test } from "vite-plus/test";
 import expectedFingerprint from "../../testdata/real/expected.json";
-import { computeEsxtopFieldTree } from "../esxtop";
 import { parseCsvHeaderLine } from "../parsers/csvFormat";
+import { computeEsxtopFieldTree } from "../parsers/esxtopTree";
 
 const samplePath = resolve(__dirname, "../../testdata/real/esxtop_sample.csv");
 const sampleHeader = readFileSync(samplePath, "utf-8").split("\n")[0] || "";

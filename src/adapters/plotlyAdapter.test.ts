@@ -52,6 +52,17 @@ describe("Plotly adapter", () => {
     expect(Number.isNaN((secondPlotlySeries.y as Float64Array)[99] ?? 0)).toBe(true);
   });
 
+  test("reuses compacted columns when a chart update keeps the same dataset", () => {
+    const source = chartSeries(3);
+    const cache = new WeakMap<typeof source.x, ReturnType<typeof buildPlotlyBaseSeries>[number]["x"]>();
+    const first = buildPlotlyBaseSeries([source], cache)[0];
+    const second = buildPlotlyBaseSeries([source], cache)[0];
+    if (first === undefined || second === undefined) throw new Error("Expected one Plotly series");
+
+    expect(second.x).toBe(first.x);
+    expect(second.y).toBe(first.y);
+  });
+
   test("switches only the display mode above the aggregate marker threshold", () => {
     const boundary = buildPlotlyBaseSeries([chartSeries(MARKER_POINT_LIMIT)]);
     const overBoundary = buildPlotlyBaseSeries([

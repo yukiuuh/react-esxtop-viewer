@@ -13,6 +13,7 @@ export type PerfPhase =
   | "worker.buildTree"
   | "worker.parseRows"
   | "worker.buildColumns"
+  | "worker.prepareSchemaTransfer"
   | "worker.prepareTransfer"
   | "main.receiveWorkerResult"
   | "main.columnConversion"
@@ -46,6 +47,7 @@ export interface WorkerPerfSample extends PerfDurationSample {
     | "worker.buildTree"
     | "worker.parseRows"
     | "worker.buildColumns"
+    | "worker.prepareSchemaTransfer"
     | "worker.prepareTransfer";
 }
 
@@ -203,6 +205,7 @@ export type PerfMetricKey =
   | "split.positionCommit.count"
   | "chart.series.count"
   | "chart.point.count"
+  | "chart.metricSwitch.durationMs"
   | "chart.afterPlotShapeMismatch.count"
   | "tree.virtualList.durationMs"
   | "bundle.size.bytes"

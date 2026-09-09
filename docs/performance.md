@@ -21,6 +21,9 @@ created from the same formal Commit 1 run.
 - Statistics are min, median, max, median absolute deviation (MAD), and nearest-rank p95.
 - R2 copies the fixture to two temporary paths with distinct names before each run and removes
   those copies afterward.
+- R3 and R4 measure one initial metric render plus a second metric selection. The second selection
+  is reported as `chart.metricSwitch.durationMs`; the existing `chart.afterPlot` metric remains
+  scoped to the initial render.
 - Long tasks come from Chromium's `PerformanceObserver`. A task is assigned to the load or chart
   interval with which it overlaps; chart wins when intervals overlap.
 - `heap.peak.bytes` is the maximum Chromium main-thread `usedJSHeapSize` at explicit checkpoints.
@@ -80,6 +83,7 @@ Durations are milliseconds and heap values are bytes.
 | `perf(tree): index field-tree construction`                                   | `aed77252812e` |    11147.70 | 158274365 |           853 |          580.95 |           759.80 |     153669955 |
 | `refactor(chart): centralize Plotly integration and measure actual rendering` | `aed77252812e` |    11161.64 | 158500398 |           840 |          542.50 |           616.50 |      40779417 |
 | `fix(ui): make split-pane interaction deterministic and accessible`           | `aed77252812e` |    10310.00 | 156517997 |           791 |          549.90 |           632.20 |      39573092 |
+| `perf: optimize schema transfer and preserve chart state`                    | `aed77252812e` |    10658.30 | 194721484 |           698 |          631.10 |           720.50 |      36490168 |
 
 The machine-readable baseline contains every R1-R9 metric and all raw samples. The immutable
 initial baseline SHA-256 is
@@ -114,6 +118,27 @@ previous baseline. R4 was 632.20 ms, 2.5% above the previous baseline, with the 
 2,400 points shape. R8 listener and instance samples matched and both returned to zero after
 clear, while third-cycle retained heap was at most 2.22% above the first cycle. The `standard`
 adjacent comparison passed all 12 checks, and the cumulative `all` comparison passed all 97.
+
+The final implementation run keeps that indexed parser path, transfers a compact flat schema for a
+new header, reuses the mounted Plotly instance, and records the second selection separately. R1
+load median was 10,658.30 ms (3.4% above Commit 9), peak main-thread heap was 194,721,484 bytes,
+and maximum load long task was 698 ms. R3/R4 initial after-plot medians were 631.10/720.50 ms;
+the second leaf/group selection medians were 629.10/1,008.00 ms. R7 retained heap was 36,490,168
+bytes and R8 third-cycle retained heap was 37,344,850 bytes. The cumulative comparison against the
+immutable initial baseline passed all 12 checks. The adjacent Commit 9 comparison reported three
+intentional trade-off checks for review: flat-schema decoding raises the measured R1 peak heap by
+24.41%, while mounted-chart reuse changes the R3/R4 initial render timing by 14.77%/13.97%.
+
+The final implementation keeps Plotly mounted across metric changes. A stable dataset and
+series-name signature preserves legend/zoom state; a changed signature applies fresh defaults
+without remounting the chart. The parser now counts CSV cells only on the first data row, sends a
+flat transferable field-tree schema for new headers, and retains the existing schema-reference
+path for duplicate headers. A reference-Docker smoke run recorded
+`chart.metricSwitch.durationMs` of 629.10 ms for a leaf switch and 1,008.00 ms for a group switch
+in the final formal run.
+
+The canonical bundle report is observational. It records the C9 byte total and delta for review,
+but bundle size is not an enforced threshold; build output integrity is still required.
 
 ### Commit 5/6 column-store candidate selection
 

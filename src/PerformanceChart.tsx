@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useImperativeHandle,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -34,8 +35,8 @@ import {
   type ChartRenderCompletionState,
   type ChartRenderMeasurement,
 } from "./chartRenderCompletion";
-import { buildBaseSeries, buildChartTitle } from "./chartSeries";
-import type { MetricColumnStore } from "./models/dataset";
+import { buildBaseSeries, buildChartTitle, buildSeriesListSignature } from "./chartSeries";
+import type { DatasetId, MetricColumnStore } from "./models/dataset";
 import {
   activePerfDatasetId,
   activePerfSessionId,
@@ -48,6 +49,7 @@ import { isChartableNode } from "./TreeNode";
 export type { LegendSetting } from "./adapters/plotlyAdapter";
 
 type Props = {
+  datasetId: DatasetId;
   node: TreeNode;
   metricStore: MetricColumnStore;
   metricField: readonly string[];
@@ -66,7 +68,14 @@ const activeDatasetContext = () => {
 
 const PerformanceChart = memo(
   forwardRef<PerformanceChartHandle, Props>((props, ref) => {
-    const { node, metricStore, metricField, renderMeasurementToken, onRenderMeasured } = props;
+    const {
+      datasetId,
+      node,
+      metricStore,
+      metricField,
+      renderMeasurementToken,
+      onRenderMeasured,
+    } = props;
     const hasNoData = !isChartableNode(node);
     const plotlyChartRef = useRef<PlotlyChartHandle>(null);
     const chartStartedAtMs = useRef(performance.now());
@@ -131,6 +140,10 @@ const PerformanceChart = memo(
     );
 
     const title = useMemo(() => buildChartTitle(node, metricField), [node, metricField]);
+    const chartViewSignature = useMemo(
+      () => JSON.stringify([datasetId, buildSeriesListSignature(node)]),
+      [datasetId, node],
+    );
     const baseSeries = useMemo(() => {
       const startedAtMs = performance.now();
       chartStartedAtMs.current = startedAtMs;
@@ -146,6 +159,15 @@ const PerformanceChart = memo(
     const [legendSettings, setLegendSettings] = useState<LegendSetting[]>(defaultLegendSettings);
     const baseLayout = useMemo(() => createBaseChartLayout(title), [title]);
     const [layout, setLayout] = useState<ChartLayout>(baseLayout);
+    const previousChartViewSignatureRef = useRef(chartViewSignature);
+    const chartViewChanged = previousChartViewSignatureRef.current !== chartViewSignature;
+
+    useLayoutEffect(() => {
+      if (previousChartViewSignatureRef.current === chartViewSignature) return;
+      previousChartViewSignatureRef.current = chartViewSignature;
+      setLegendSettings(defaultLegendSettings);
+      setLayout(baseLayout);
+    }, [baseLayout, chartViewSignature, defaultLegendSettings]);
 
     useEffect(() => {
       setLegendSettings((previousSettings) =>
@@ -158,8 +180,8 @@ const PerformanceChart = memo(
       [baseSeries],
     );
     const plotLayout = useMemo(
-      () => mergeChartLayout(layout, baseLayout),
-      [baseLayout, layout],
+      () => mergeChartLayout(chartViewChanged ? baseLayout : layout, baseLayout),
+      [baseLayout, chartViewChanged, layout],
     );
     const renderMeasurement = useMemo<ChartRenderMeasurement | undefined>(() => {
       if (hasNoData || renderMeasurementToken === undefined) return undefined;
@@ -222,7 +244,7 @@ const PerformanceChart = memo(
       <PlotlyChart
         ref={plotlyChartRef}
         series={baseSeries}
-        legendSettings={legendSettings}
+        legendSettings={chartViewChanged ? defaultLegendSettings : legendSettings}
         layout={plotLayout}
         {...(renderMeasurementToken === undefined
           ? {}
