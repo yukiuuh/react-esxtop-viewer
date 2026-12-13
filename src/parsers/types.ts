@@ -1,3 +1,4 @@
+import type { CsvImportOptions } from "./importOptions";
 import type { PerfDurationSample } from "../../perf/types";
 import type { TreeNode } from "../TreeNode";
 import { buildMetricColumnStore } from "../models/dataset";
@@ -37,7 +38,7 @@ export const getParsedMetricRowCount = (parsed: ParsedMetricData): number => {
   }
 };
 
-export interface ParseFileOptions {
+export interface ParseFileOptions extends Partial<CsvImportOptions> {
   readonly sessionId: LoadSessionId;
   readonly signal: AbortSignal;
   readonly onProgress?: (event: LoadProgressEvent) => void;

@@ -1,12 +1,19 @@
+import { materializeEsxtopTree, materializeFieldNames } from "./esxtopTree";
+import { csvImportOptions } from "./importOptions";
 import { FileParser, ParsedMetricData } from "./types";
-import { buildMetricColumnStoreFromColumnMajorBuffer } from "../models/dataset";
+import {
+  buildMetricColumnStoreFromBlocks,
+  buildMetricColumnStoreFromColumnMajorBuffer,
+} from "../models/dataset";
 import type { MetricColumnStore } from "../models/dataset";
 import type { LoadSessionId } from "../models/loadSession";
 import { perfCollector, recordPerfDuration } from "../perf/collector";
 import type { TreeNode } from "../TreeNode";
 import {
   assertNever,
+  BLOCK_COLUMN_STORE_LAYOUT,
   METRIC_COLUMN_STORE_LAYOUT,
+  PACKED_COLUMN_STORE_LAYOUT,
   METRIC_SCHEMA_LAYOUT,
   METRIC_SCHEMA_TRANSFER_LAYOUT,
   ParseWorkerError,
@@ -78,10 +85,7 @@ const schemaSessionForSignal = (
   return undefined;
 };
 
-const releaseSchemaSessionForSignal = (
-  sessionId: LoadSessionId,
-  signal: AbortSignal,
-): void => {
+const releaseSchemaSessionForSignal = (sessionId: LoadSessionId, signal: AbortSignal): void => {
   releaseSchemaSession(sessionId, signal);
 };
 
@@ -164,9 +168,8 @@ interface RuntimeFlatMetricSchemaShape extends RuntimeMetricSchemaShape {
   readonly transferLayout: WorkerRuntimeValue;
   readonly fieldCount: WorkerRuntimeValue;
   readonly stringBytes: WorkerRuntimeValue;
-  readonly fieldStringIndexes: WorkerRuntimeValue;
+  readonly fieldParts: WorkerRuntimeValue;
   readonly nodeIdStringIndexes: WorkerRuntimeValue;
-  readonly nodePathStringIndexes: WorkerRuntimeValue;
   readonly nodeFieldIndexes: WorkerRuntimeValue;
   readonly nodeParentIndexes: WorkerRuntimeValue;
 }
@@ -202,9 +205,8 @@ const hasFlatMetricSchemaShape = (
   "transferLayout" in value &&
   "fieldCount" in value &&
   "stringBytes" in value &&
-  "fieldStringIndexes" in value &&
+  "fieldParts" in value &&
   "nodeIdStringIndexes" in value &&
-  "nodePathStringIndexes" in value &&
   "nodeFieldIndexes" in value &&
   "nodeParentIndexes" in value;
 
@@ -278,38 +280,24 @@ const decodeFlatMetricSchema = (
     typeof value.fieldCount !== "number" ||
     !Number.isSafeInteger(value.fieldCount) ||
     value.fieldCount < 0 ||
+    !isArrayBuffer(value.fieldParts) ||
+    value.fieldParts.byteLength % (2 * Uint32Array.BYTES_PER_ELEMENT) !== 0 ||
     !isArrayBuffer(value.stringBytes) ||
-    !isArrayBuffer(value.fieldStringIndexes) ||
     !isArrayBuffer(value.nodeIdStringIndexes) ||
-    !isArrayBuffer(value.nodePathStringIndexes) ||
     !isArrayBuffer(value.nodeFieldIndexes) ||
-    !isArrayBuffer(value.nodeParentIndexes)
-  ) {
-    throw new Error("Parser worker returned a malformed flat schema");
-  }
-
-  if (
-    value.fieldStringIndexes.byteLength % Uint32Array.BYTES_PER_ELEMENT !== 0 ||
-    value.fieldStringIndexes.byteLength / Uint32Array.BYTES_PER_ELEMENT !== value.fieldCount ||
+    !isArrayBuffer(value.nodeParentIndexes) ||
     value.nodeIdStringIndexes.byteLength % Uint32Array.BYTES_PER_ELEMENT !== 0 ||
-    value.nodePathStringIndexes.byteLength !== value.nodeIdStringIndexes.byteLength ||
-    value.nodeFieldIndexes.byteLength % Int32Array.BYTES_PER_ELEMENT !== 0 ||
-    value.nodeParentIndexes.byteLength !== value.nodeFieldIndexes.byteLength
+    value.nodeFieldIndexes.byteLength !== value.nodeIdStringIndexes.byteLength ||
+    value.nodeParentIndexes.byteLength !== value.nodeIdStringIndexes.byteLength
   ) {
     throw new Error("Parser worker returned a malformed flat schema");
   }
 
-  const stringBytes = new Uint8Array(value.stringBytes);
-  const fieldStringIndexes = new Uint32Array(value.fieldStringIndexes);
-  const nodeIdStringIndexes = new Uint32Array(value.nodeIdStringIndexes);
-  const nodePathStringIndexes = new Uint32Array(value.nodePathStringIndexes);
-  const nodeFieldIndexes = new Int32Array(value.nodeFieldIndexes);
-  const nodeParentIndexes = new Int32Array(value.nodeParentIndexes);
-  let decodedStrings: string[];
+  let ids: string[];
   try {
-    const decoded = JSON.parse(new TextDecoder().decode(stringBytes)) as WorkerRuntimeValue;
+    const decoded = JSON.parse(new TextDecoder().decode(value.stringBytes)) as WorkerRuntimeValue;
     if (!isStringArray(decoded)) throw new Error("Metric schema string table is not an array");
-    decodedStrings = decoded;
+    ids = decoded;
   } catch (error) {
     throw new Error(
       error instanceof Error
@@ -318,60 +306,17 @@ const decodeFlatMetricSchema = (
     );
   }
 
-  const stringCount = decodedStrings.length;
-  const resolveStringIndex = (stringIndex: number): string => {
-    if (stringIndex >= stringCount) {
-      throw new Error("Parser worker returned a flat schema string reference out of range");
-    }
-    const value = decodedStrings[stringIndex];
-    if (value === undefined) {
-      throw new Error("Parser worker returned a flat schema string reference out of range");
-    }
-    return value;
-  };
-
-  const fields = Array.from(fieldStringIndexes, (stringIndex) => resolveStringIndex(stringIndex));
-  const nodeCount = nodeFieldIndexes.length;
-  if (nodeCount === 0 || nodeParentIndexes[0] !== -1) {
-    throw new Error("Parser worker returned a flat schema without a valid root");
-  }
-  const nodes: TreeNode[] = [];
-  nodes.length = nodeCount;
-  for (let index = 0; index < nodeCount; index += 1) {
-    if (signal.aborted) throw new Error("Parser schema decoding was aborted");
-    const idIndex = nodeIdStringIndexes[index];
-    const pathIndex = nodePathStringIndexes[index];
-    const fieldIndex = nodeFieldIndexes[index];
-    const parentIndex = nodeParentIndexes[index];
-    if (
-      idIndex === undefined ||
-      pathIndex === undefined ||
-      fieldIndex === undefined ||
-      parentIndex === undefined ||
-      !Number.isSafeInteger(fieldIndex) ||
-      (fieldIndex !== -1 && (fieldIndex < 0 || fieldIndex >= value.fieldCount)) ||
-      (index === 0 ? parentIndex !== -1 : parentIndex < 0 || parentIndex >= index)
-    ) {
-      throw new Error("Parser worker returned a flat schema with invalid node metadata");
-    }
-    nodes[index] = {
-      id: resolveStringIndex(idIndex),
-      field_index: fieldIndex,
-      children: [],
-      path: resolveStringIndex(pathIndex),
-    };
-  }
-  for (let index = 1; index < nodeCount; index += 1) {
-    const node = nodes[index];
-    const parentIndex = nodeParentIndexes[index];
-    const parent = parentIndex === undefined ? undefined : nodes[parentIndex];
-    if (node === undefined || parent === undefined) {
-      throw new Error("Parser worker returned a flat schema with a broken parent link");
-    }
-    parent.children.push(node);
-  }
-  const fieldTree = nodes[0];
-  if (fieldTree === undefined) throw new Error("Parser worker returned no flat schema root");
+  const fields = materializeFieldNames(ids, new Uint32Array(value.fieldParts), value.fieldCount);
+  const fieldTree = materializeEsxtopTree(
+    {
+      ids,
+      nodeIdStringIndexes: new Uint32Array(value.nodeIdStringIndexes),
+      nodeFieldIndexes: new Int32Array(value.nodeFieldIndexes),
+      nodeParentIndexes: new Int32Array(value.nodeParentIndexes),
+    },
+    fields.length,
+    signal,
+  );
   return { fields, fieldTree };
 };
 
@@ -403,9 +348,8 @@ const resolveTransferredMetricSchema = (
           "headerSha256",
           "fieldCount",
           "stringBytes",
-          "fieldStringIndexes",
+          "fieldParts",
           "nodeIdStringIndexes",
-          "nodePathStringIndexes",
           "nodeFieldIndexes",
           "nodeParentIndexes",
         ]) ||
@@ -414,9 +358,6 @@ const resolveTransferredMetricSchema = (
         throw new Error("Parser worker returned a malformed flat schema");
       }
       const decoded = decodeFlatMetricSchema(value, signal);
-      if (decoded.fields.length !== value.fieldCount) {
-        throw new Error("Parser worker returned a flat schema with an invalid field count");
-      }
       const cachedSchema: CachedMetricSchema = {
         layout: METRIC_SCHEMA_LAYOUT,
         headerSha256,
@@ -471,8 +412,7 @@ const resolveTransferredMetricSchema = (
         throw new Error("Parser worker returned a malformed schema reference");
       }
       const requestedSchema = requestedSchemas.find(
-        (schema) =>
-          schema.layout === METRIC_SCHEMA_LAYOUT && schema.headerSha256 === headerSha256,
+        (schema) => schema.layout === METRIC_SCHEMA_LAYOUT && schema.headerSha256 === headerSha256,
       );
       const cachedSchema = schemaSessionForSignal(sessionId, signal)?.schemas.get(headerSha256);
       if (
@@ -516,51 +456,48 @@ const buildTransferredMetricColumnStore = (result: ParsedMetricTransfer): Metric
     throw new Error("Parser worker returned a malformed result");
   }
 
-  const transferredStore = result.store;
-  const timestamps = transferredStore.timestamps;
-  const numericBuffer = transferredStore.numericBuffer;
-  if (
-    transferredStore.layout !== METRIC_COLUMN_STORE_LAYOUT ||
-    !Number.isSafeInteger(transferredStore.rowCount) ||
-    transferredStore.rowCount < 0 ||
-    !Number.isSafeInteger(transferredStore.columnCount) ||
-    transferredStore.columnCount < 0 ||
-    !isStringArray(timestamps) ||
-    !(numericBuffer instanceof ArrayBuffer)
-  ) {
+  const { columnCount, rowCount, timestamps } = store;
+  try {
+    if (store.layout === BLOCK_COLUMN_STORE_LAYOUT) {
+      if (
+        !Array.isArray(store.blocks) ||
+        store.numericBuffer !== undefined ||
+        store.columnSlots !== undefined
+      ) {
+        throw new Error("Invalid metric blocks");
+      }
+      const decoded = buildMetricColumnStoreFromBlocks(
+        timestamps,
+        rowCount,
+        columnCount,
+        store.blocks,
+        store.compression,
+      );
+      if (decoded.storage?.bytes !== result.transferredNumericBytes)
+        throw new Error("Invalid block size");
+      return decoded;
+    }
+    const { numericBuffer, columnSlots } = store;
+    const validLayout =
+      (store.layout === METRIC_COLUMN_STORE_LAYOUT && columnSlots === undefined) ||
+      (store.layout === PACKED_COLUMN_STORE_LAYOUT && columnSlots instanceof ArrayBuffer);
+    if (
+      !validLayout ||
+      !(numericBuffer instanceof ArrayBuffer) ||
+      result.transferredNumericBytes !== numericBuffer.byteLength + (columnSlots?.byteLength ?? 0)
+    ) {
+      throw new Error("Invalid column-major layout");
+    }
+    return buildMetricColumnStoreFromColumnMajorBuffer(
+      timestamps,
+      numericBuffer,
+      rowCount,
+      columnCount,
+      columnSlots,
+    );
+  } catch {
     throw new Error("Parser worker returned a malformed result");
   }
-
-  const { columnCount, rowCount } = transferredStore;
-  if (
-    (rowCount === 0 && columnCount !== 0) ||
-    (rowCount > 0 && columnCount === 0) ||
-    timestamps.length !== rowCount
-  ) {
-    throw new Error("Parser worker returned a malformed result");
-  }
-  const numericColumnCount = Math.max(0, columnCount - 1);
-  if (rowCount > Math.floor(Number.MAX_SAFE_INTEGER / Math.max(1, numericColumnCount))) {
-    throw new Error("Parser worker returned a malformed result");
-  }
-  const numericCellCount = rowCount * numericColumnCount;
-  if (numericCellCount > Math.floor(Number.MAX_SAFE_INTEGER / Float64Array.BYTES_PER_ELEMENT)) {
-    throw new Error("Parser worker returned a malformed result");
-  }
-  const expectedNumericBytes = numericCellCount * Float64Array.BYTES_PER_ELEMENT;
-  if (
-    numericBuffer.byteLength !== expectedNumericBytes ||
-    result.transferredNumericBytes !== expectedNumericBytes
-  ) {
-    throw new Error("Parser worker returned a malformed result");
-  }
-
-  return buildMetricColumnStoreFromColumnMajorBuffer(
-    timestamps,
-    numericBuffer,
-    rowCount,
-    columnCount,
-  );
 };
 
 export const esxtopParser: FileParser = {
@@ -599,8 +536,10 @@ export const esxtopParser: FileParser = {
       let workerIsActive = true;
       perfCollector.workerStarted(sessionId);
       let settled = false;
+      let idleTimer: ReturnType<typeof setTimeout> | undefined;
 
       const removeListeners = (): void => {
+        clearTimeout(idleTimer);
         worker.onmessage = null;
         worker.onerror = null;
         worker.onmessageerror = null;
@@ -638,8 +577,24 @@ export const esxtopParser: FileParser = {
         rejectWithWorkerError(abortedWorkerError(file.name));
       }
 
+      // A dead Worker or a second stalled read must also dismiss the overlay.
+      // Bound inactivity only. Large files may take much longer in total.
+      const watchProgress = () => {
+        clearTimeout(idleTimer);
+        idleTimer = setTimeout(
+          () =>
+            rejectWithWorkerError({
+              code: "worker-failed",
+              message: "CSV import stopped responding",
+              fileName: file.name,
+            }),
+          60_000,
+        );
+      };
+
       worker.onmessage = (event: MessageEvent<ParseWorkerResponse>): void => {
         if (settled) return;
+        watchProgress();
         try {
           const response = event.data;
           if (response.requestId !== requestId || response.sessionId !== sessionId) {
@@ -778,8 +733,10 @@ export const esxtopParser: FileParser = {
         sessionId,
         file,
         knownSchemas,
+        options: csvImportOptions(options),
       };
       try {
+        watchProgress();
         worker.postMessage(request);
       } catch (error) {
         rejectWithWorkerError({

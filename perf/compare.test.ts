@@ -658,7 +658,10 @@ describe("performance comparison", () => {
     expect(comparison.passed).toBe(false);
   });
 
-  test("evaluates column transfer equality, schema reuse, and zero main-thread conversion", () => {
+  test.each([
+    { layout: "dense", bytes: 103_165_600 },
+    { layout: "packed", bytes: 27_578_228 },
+  ])("checks exact $layout columns and schema reuse", ({ layout, bytes }) => {
     const base: PerfRunReport = {
       ...createQueueReport("base", 1),
       configuration: { ...createQueueReport("base", 1).configuration, budgetProfile: "column" },
@@ -677,6 +680,10 @@ describe("performance comparison", () => {
     const current: PerfRunReport = {
       ...base,
       commit: "current",
+      configuration:
+        layout === "packed"
+          ? { ...base.configuration, columnStorage: "packed-v1" }
+          : base.configuration,
       scenarios: [
         scenario("R1", [
           metric("heap.mainThreadPeak.bytes", [750]),
@@ -684,8 +691,8 @@ describe("performance comparison", () => {
           metric("longTask.durationMs", [105]),
           metric("worker.active.count", [1]),
           metric("worker.buildTree.count", [1]),
-          metric("worker.transfer.bytes", [103_165_600]),
-          metric("worker.numericBuffer.bytes", [103_165_600]),
+          metric("worker.transfer.bytes", [bytes]),
+          metric("worker.numericBuffer.bytes", [bytes]),
           metric("main.columnConversion.durationMs", [0]),
           metric("worker.buildColumns.durationMs", [10]),
         ]),
@@ -693,8 +700,8 @@ describe("performance comparison", () => {
           metric("heap.totalPeak.bytes", [700]),
           metric("worker.active.count", [1]),
           metric("worker.buildTree.count", [1]),
-          metric("worker.transfer.bytes", [206_331_200]),
-          metric("worker.numericBuffer.bytes", [206_331_200]),
+          metric("worker.transfer.bytes", [2 * bytes]),
+          metric("worker.numericBuffer.bytes", [2 * bytes]),
         ]),
         scenario("R3", [
           metric("chart.afterPlot.durationMs", [105]),
@@ -726,6 +733,15 @@ describe("performance comparison", () => {
     };
 
     expect(comparePerfReports(base, current, "column").passed).toBe(true);
+    const wrongLayout: PerfRunReport = {
+      ...current,
+      configuration:
+        layout === "dense"
+          ? { ...base.configuration, columnStorage: "packed-v1" }
+          : base.configuration,
+    };
+    const checks = comparePerfReports(base, wrongLayout, "column").checks;
+    expect(checks.filter(({ status }) => status === "failed")).toHaveLength(4);
   });
 
   test("rejects extra or missing field-tree builds in R1 and R2", () => {

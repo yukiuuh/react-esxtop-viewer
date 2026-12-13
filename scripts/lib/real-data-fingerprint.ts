@@ -9,10 +9,10 @@ const READ_CHUNK_BYTES = 16 * 1024 * 1024;
 const NAN_VALUE = "NaN";
 
 export const REAL_FIXTURE_PATH = fileURLToPath(
-  new URL("../../testdata/real/esxtop_sample.csv", import.meta.url),
+  new URL("../../tests/fixtures/esxtop_sample.csv", import.meta.url),
 );
 export const REAL_FIXTURE_EXPECTED_PATH = fileURLToPath(
-  new URL("../../testdata/real/expected.json", import.meta.url),
+  new URL("../../tests/fixtures/esxtop_sample.expected.json", import.meta.url),
 );
 
 export const REPRESENTATIVE_CATEGORIES = [
@@ -52,6 +52,7 @@ export interface RealDataFingerprint {
   fileSizeBytes: number;
   rowCount: number;
   fieldCount: number;
+  zeroColumnCount: number;
   treeSha256: string;
   fieldListSha256: string;
   columnChecks: RealDataColumnCheck[];
@@ -62,6 +63,7 @@ interface FirstPassResult {
   fileSizeBytes: number;
   rowCount: number;
   fields: string[];
+  zeroColumnCount: number;
   treeSha256: string;
   fieldListSha256: string;
   selectedFieldIndexes: number[];
@@ -198,6 +200,7 @@ const runFirstPass = async (filePath: string): Promise<FirstPassResult> => {
   let fields: string[] | undefined;
   let fieldTree: TreeNode | undefined;
   let fieldHasNumericValue: Uint8Array | undefined;
+  let needsStorage: Uint8Array | undefined;
   let rowCount = 0;
   let parsedRowWidth: number | undefined;
 
@@ -208,10 +211,11 @@ const runFirstPass = async (filePath: string): Promise<FirstPassResult> => {
         fields = parseCsvHeaderLine(line);
         fieldTree = computeEsxtopFieldTree(fields);
         fieldHasNumericValue = new Uint8Array(fields.length);
+        needsStorage = new Uint8Array(fields.length);
         return;
       }
 
-      if (!fields || !fieldHasNumericValue) {
+      if (!fields || !fieldHasNumericValue || !needsStorage) {
         throw new Error(`CSV header was not parsed before data row ${lineIndex}`);
       }
 
@@ -233,12 +237,10 @@ const runFirstPass = async (filePath: string): Promise<FirstPassResult> => {
       }
 
       for (let fieldIndex = 1; fieldIndex < fields.length; fieldIndex += 1) {
-        if (
-          fieldHasNumericValue[fieldIndex] === 0 &&
-          canonicalizeMetricValue(row[fieldIndex] ?? "") !== NAN_VALUE
-        ) {
-          fieldHasNumericValue[fieldIndex] = 1;
-        }
+        if (fieldHasNumericValue[fieldIndex] && needsStorage[fieldIndex]) continue;
+        const value = Number.parseFloat(row[fieldIndex] ?? "");
+        if (!Number.isNaN(value)) fieldHasNumericValue[fieldIndex] = 1;
+        if (!Object.is(value, 0)) needsStorage[fieldIndex] = 1;
       }
 
       rowCount += 1;
@@ -246,7 +248,7 @@ const runFirstPass = async (filePath: string): Promise<FirstPassResult> => {
     fixtureHash,
   );
 
-  if (!fields || !fieldTree || !fieldHasNumericValue) {
+  if (!fields || !fieldTree || !fieldHasNumericValue || !needsStorage) {
     throw new Error(`Empty CSV file: ${filePath}`);
   }
 
@@ -265,6 +267,8 @@ const runFirstPass = async (filePath: string): Promise<FirstPassResult> => {
     fileSizeBytes,
     rowCount,
     fields,
+    // Skip the timestamp. The trailing empty data column always stores NaN.
+    zeroColumnCount: needsStorage.subarray(1).reduce((n, used) => n + 1 - used, 0),
     treeSha256: sha256Json(fieldTree),
     fieldListSha256: sha256Json(fields),
     selectedFieldIndexes,
@@ -348,6 +352,7 @@ export const computeRealDataFingerprint = async (
     fileSizeBytes: firstPass.fileSizeBytes,
     rowCount: firstPass.rowCount,
     fieldCount: firstPass.fields.length,
+    zeroColumnCount: firstPass.zeroColumnCount,
     treeSha256: firstPass.treeSha256,
     fieldListSha256: firstPass.fieldListSha256,
     columnChecks,

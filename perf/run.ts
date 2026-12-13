@@ -7,6 +7,8 @@ import { chromium, type Browser } from "@playwright/test";
 import { auditTypeHoles, shouldFailTypeHoleAudit } from "../scripts/check-type-holes";
 import {
   computeRealDataFingerprint,
+  REAL_FIXTURE_EXPECTED_PATH,
+  REAL_FIXTURE_PATH,
   type RealDataFingerprint,
 } from "../scripts/lib/real-data-fingerprint";
 import {
@@ -467,10 +469,10 @@ const main = async (): Promise<void> => {
   const options = parseOptions(process.argv.slice(2));
   const typeHoleAudit = await auditTypeHoles({ rootDirectory: process.cwd(), mode: "enforce" });
   assertEnforcedTypeHoleAudit(typeHoleAudit);
-  const expected = await readJson<RealDataFingerprint>("testdata/real/expected.json");
-  const actualFingerprint = await computeRealDataFingerprint("testdata/real/esxtop_sample.csv");
+  const expected = await readJson<RealDataFingerprint>(REAL_FIXTURE_EXPECTED_PATH);
+  const actualFingerprint = await computeRealDataFingerprint();
   if (JSON.stringify(actualFingerprint) !== JSON.stringify(expected)) {
-    throw new Error("Real-data fixture does not match testdata/real/expected.json");
+    throw new Error("Real-data fixture does not match " + REAL_FIXTURE_EXPECTED_PATH);
   }
   const environmentTemplate = await readJson<EnvironmentTemplate>("perf/environment.json");
   await verifyRuntimeEnvironment(environmentTemplate);
@@ -518,7 +520,7 @@ const main = async (): Promise<void> => {
           definition,
           browser,
           options.baseURL,
-          "testdata/real/esxtop_sample.csv",
+          REAL_FIXTURE_PATH,
           warmupRuns,
           runCounts[scenarioId],
         ),
@@ -552,6 +554,7 @@ const main = async (): Promise<void> => {
             : "repository",
       },
       configuration: {
+        columnStorage: "packed-v1",
         warmupRuns,
         scenarioRunCounts: runCounts,
         observedWorkerConcurrency: calculateObservedWorkerConcurrency(scenarios),

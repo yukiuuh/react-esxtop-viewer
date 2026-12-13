@@ -24,9 +24,12 @@ dist-ssr
 *.sln
 *.sw?
 
-# Local real-data verification and performance output
+# Generated verification and build output
 .perf/
-artifacts/perf/
-artifacts/playwright/
+/artifacts/
+/coverage/
+/playwright-report/
+/test-results/
+/wasm-csv/target/
 
 src-tauri/gen/schemas

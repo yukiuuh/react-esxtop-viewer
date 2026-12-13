@@ -18,6 +18,7 @@ export const collectExpandedMetricRowIds = (
   expandedNodeIds: Set<string>,
 ): void => {
   for (const node of nodes) {
+    if (node.children.length === 0) continue;
     expandedNodeIds.add(metricSelectionKeyFromParts(datasetId, node.path));
     collectExpandedMetricRowIds(node.children, datasetId, expandedNodeIds);
   }
@@ -39,7 +40,7 @@ export const buildMetricBrowserRows = (
   ): void => {
     for (const node of nodes) {
       const rowId = metricSelectionKeyFromParts(datasetId, node.path);
-      const isExpanded = expandedNodes.has(rowId);
+      const isExpanded = node.children.length > 0 && expandedNodes.has(rowId);
       rows.push({
         id: rowId,
         node,

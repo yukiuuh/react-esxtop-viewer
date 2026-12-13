@@ -1,0 +1,4 @@
+(PDH-CSV 4.0) (UTC)(0),\\sim.invalid\Port(1)\Bytes,\\sim.invalid\Port(1)\Latency%20ms,\\sim.invalid\Port(1)\Rate
+04/01/2024 10:00:00,123,0,4.75
+04/01/2024 10:00:05,7,,1e-3
+04/01/2024 10:00:10,0,-0,25

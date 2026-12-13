@@ -3,6 +3,7 @@
   "fileSizeBytes": 91502707,
   "rowCount": 100,
   "fieldCount": 128957,
+  "zeroColumnCount": 95129,
   "treeSha256": "66ccabdeaada0bfc1e5557fd849916ea702407dde94c0924620eb40e078c88fc",
   "fieldListSha256": "4bb5c67ad22659657d9da844135aa1d4902ddbf70601cb550b7fc2e4d28aff7e",
   "columnChecks": [

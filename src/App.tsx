@@ -3,7 +3,7 @@ import "@cds/core/icon/register.js";
 import "@cds/core/styles/theme.dark.css"; // pre-minified version breaks
 import { CdsButton } from "@cds/react/button";
 import { CdsDivider } from "@cds/react/divider";
-import React, { useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import "./App.css";
 import { appReducer, initialState } from "./appState";
 import FileLoader from "./FileLoader";
@@ -17,6 +17,7 @@ import {
   resolveMetricSelection,
 } from "./metricSelection";
 import MultiFileMetricBrowser, { MultiFileMetricBrowserHandle } from "./MultiFileMetricBrowser";
+import Settings, { readImportPreferences, type ImportPreferences } from "./Settings";
 import type { DatasetId } from "./models/dataset";
 import PerformanceChart, { PerformanceChartHandle } from "./PerformanceChart";
 import { activePerfSessionId, perfCollector, recordPerfDuration } from "./perf/collector";
@@ -53,6 +54,20 @@ const App: React.FC = () => {
   const handleFilterKeywordChange = useCallback((filterKeyword: string) => {
     dispatch({ type: "set-filter-keyword", filterKeyword });
   }, []);
+
+  const [preferences, setPreferences] = useState(readImportPreferences);
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const filesRef = useRef<File[]>([]);
+  const loadSelection = (files: File[]) => {
+    filesRef.current = files;
+    void handleFileChange(files, preferences);
+  };
+
+  const saveSettings = (next: ImportPreferences) => {
+    setSettingsOpen(false);
+    setPreferences(next);
+    if (filesRef.current.length) void handleFileChange(filesRef.current, next);
+  };
 
   const resolvedSelection = useMemo(
     () => resolveMetricSelection(state.datasets, state.selection),
@@ -102,6 +117,10 @@ const App: React.FC = () => {
     window.__ESXTOP_PERF_DRIVER__ = {
       buildIdentity() {
         return import.meta.env.VITE_ESXTOP_PERF_BUILD_ID ?? "";
+      },
+      numericColumn(datasetIndex, columnIndex) {
+        const values = datasetsRef.current[datasetIndex]?.metricStore.getColumn(columnIndex);
+        return values instanceof Float64Array ? values : undefined;
       },
       selectMetric(kind, ordinal) {
         const dataset = datasetsRef.current[0];
@@ -172,9 +191,7 @@ const App: React.FC = () => {
       if (!isChartableNode(node)) return;
 
       const nextToken = nextRenderMeasurementToken();
-      const dataset = datasetsRef.current.find(
-        (candidate) => candidate.source.id === datasetId,
-      );
+      const dataset = datasetsRef.current.find((candidate) => candidate.source.id === datasetId);
       if (!dataset) return;
 
       perfCollector.beginScope({
@@ -202,27 +219,24 @@ const App: React.FC = () => {
     void performanceChartRef.current?.exportToImage();
   }, []);
 
-  const handleMetricViewRendered = useCallback((stats: {
-    token: number;
-    seriesCount: number;
-    pointCount: number;
-  }) => {
-    metricViewPerfRef.current.completeMeasurement(stats);
-  }, []);
+  const handleMetricViewRendered = useCallback(
+    (stats: { token: number; seriesCount: number; pointCount: number }) => {
+      metricViewPerfRef.current.completeMeasurement(stats);
+    },
+    [],
+  );
 
   return (
     <div className="main-container">
       <Header
         onFilterKeywordChange={handleFilterKeywordChange}
+        onSettings={() => setSettingsOpen(true)}
         appVersion={import.meta.env.VITE_APP_VERSION}
       />
       <div cds-layout="horizontal align:stretch" style={{ height: "100%" }}>
         <div cds-layout="vertical align:stretch" style={{ height: "100%" }}>
           <div cds-layout="horizontal align:stretch gap:md wrap:none">
-            <SplitPane
-              initPosition={20}
-              onPositionChanged={handleSplitPositionChanged}
-            >
+            <SplitPane initPosition={20} onPositionChanged={handleSplitPositionChanged}>
               <MultiFileMetricBrowser
                 ref={metricBrowserRef}
                 loading={state.loading}
@@ -252,7 +266,7 @@ const App: React.FC = () => {
               <FileLoader
                 status={state.fileStatus}
                 loading={state.loading}
-                onChangeFiles={handleFileChange}
+                onChangeFiles={loadSelection}
               />
               <CdsButton
                 data-testid="export-chart"
@@ -268,6 +282,13 @@ const App: React.FC = () => {
           </div>
         </div>
       </div>
+      {settingsOpen && (
+        <Settings
+          preferences={preferences}
+          onClose={() => setSettingsOpen(false)}
+          onSave={saveSettings}
+        />
+      )}
       <LoadingOverlay message={state.loadingMessage} loading={state.loading} />
     </div>
   );

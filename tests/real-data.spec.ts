@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
+import { PACKED_FIXTURE_BYTES } from "../perf/fixtureStorage";
 import {
   computeRealDataFingerprint,
   type RealDataFingerprint,
@@ -9,6 +10,7 @@ import {
   REPRESENTATIVE_CATEGORIES,
 } from "../scripts/lib/real-data-fingerprint";
 
+const buildParser = process.env["ESXTOP_CSV_PARSER"] ?? "wasm";
 const SMALL_ESXTOP_CSV = Buffer.from(
   ['"Timestamp","\\Host\\CPU\\Usage(%)"', '"01/01/2024 00:00:00","1"', ""].join("\n"),
 );
@@ -54,8 +56,7 @@ test.describe("split pane interaction", () => {
 
     const splitCommitCount = () =>
       page.evaluate(
-        () =>
-          window.__ESXTOP_PERF__?.snapshot().diagnostics.splitPositionCommitCount ?? -1,
+        () => window.__ESXTOP_PERF__?.snapshot().diagnostics.splitPositionCommitCount ?? -1,
       );
     const rememberCapturedPointer = async (): Promise<void> => {
       await separator.evaluate((element) => {
@@ -63,9 +64,7 @@ test.describe("split pane interaction", () => {
         element.addEventListener(
           "gotpointercapture",
           (event) => {
-            element.dataset["e2eCapturedPointerId"] = String(
-              (event as PointerEvent).pointerId,
-            );
+            element.dataset["e2eCapturedPointerId"] = String((event as PointerEvent).pointerId);
           },
           { once: true },
         );
@@ -147,10 +146,7 @@ test.describe("split pane interaction", () => {
       movedSeparatorBox.y + movedSeparatorBox.height / 2,
     );
     await page.mouse.down();
-    await page.mouse.move(
-      splitPaneBox.x + 1,
-      movedSeparatorBox.y + movedSeparatorBox.height / 2,
-    );
+    await page.mouse.move(splitPaneBox.x + 1, movedSeparatorBox.y + movedSeparatorBox.height / 2);
     await expect(separator).toHaveAttribute("aria-valuenow", "10");
     await expect.poll(capturedPointerId).not.toBeNull();
     expect(await splitCommitCount()).toBe(0);
@@ -434,10 +430,7 @@ test.describe("real esxtop fixture", () => {
 
     await selectLeaf(1, 2);
     await expect(chart.locator(".gtitle")).not.toHaveText(firstTitle ?? "");
-    await expect(chart).toHaveAttribute(
-      "data-e2e-instance",
-      "same-instance-leaf-switch",
-    );
+    await expect(chart).toHaveAttribute("data-e2e-instance", "same-instance-leaf-switch");
     await page.waitForTimeout(250);
     await expect(chart).toHaveAttribute("data-e2e-afterplot-count", "1");
     await expect(chart).toHaveAttribute("data-e2e-measured-count-at-afterplot", "2");
@@ -489,9 +482,7 @@ test.describe("real esxtop fixture", () => {
     const snapshot = await page.evaluate(() => window.__ESXTOP_PERF__?.snapshot());
     expect(snapshot).toBeDefined();
     if (!snapshot) throw new Error("Performance collector is unavailable");
-    const afterPlotSamples = snapshot.durations.filter(
-      ({ phase }) => phase === "chart.afterPlot",
-    );
+    const afterPlotSamples = snapshot.durations.filter(({ phase }) => phase === "chart.afterPlot");
     expect(afterPlotSamples).toHaveLength(5);
     expect(
       afterPlotSamples.map(({ seriesCount, pointCount }) => ({ seriesCount, pointCount })),
@@ -516,6 +507,8 @@ test.describe("real esxtop fixture", () => {
   });
 
   test("matches the fingerprint after a complete application parse", async ({ page }) => {
+    const logs: string[] = [];
+    page.on("console", (message) => logs.push(message.text()));
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.waitForFunction(
       () => Boolean(window.__ESXTOP_PERF__ && window.__ESXTOP_PERF_DRIVER__),
@@ -552,8 +545,7 @@ test.describe("real esxtop fixture", () => {
     expect(verification).toEqual({
       rowCount: expectedFingerprint.rowCount,
       fieldCount: expectedFingerprint.fieldCount,
-      // The existing parser retains the fixture's terminal comma as an empty
-      // data column. Commit 1 records that behavior instead of changing it.
+      // The fixture's trailing comma adds an empty numeric column.
       columnCount: expectedFingerprint.fieldCount + 1,
       allColumnLengthsMatch: true,
       treeSha256: expectedFingerprint.treeSha256,
@@ -561,6 +553,11 @@ test.describe("real esxtop fixture", () => {
       columnChecks: expectedFingerprint.columnChecks,
     });
 
+    expect(logs).toContain(
+      `[esxtop:csv] Parsed ${expectedFingerprint.rowCount} rows with parser=${buildParser}`,
+    );
+    if (buildParser === "wasm")
+      expect(logs.some((message) => message.includes("WASM ready"))).toBe(true);
     const parseMetrics = await page.evaluate(() => {
       const snapshot = window.__ESXTOP_PERF__?.snapshot();
       return {
@@ -574,15 +571,369 @@ test.describe("real esxtop fixture", () => {
             .map(({ transferBytes }) => transferBytes ?? -1) ?? [],
       };
     });
-    const expectedNumericBytes =
-      expectedFingerprint.rowCount *
-      expectedFingerprint.fieldCount *
-      Float64Array.BYTES_PER_ELEMENT;
     expect(parseMetrics).toEqual({
       errors: [],
-      transferBytes: expectedNumericBytes,
+      transferBytes: PACKED_FIXTURE_BYTES,
       conversionSamples: [],
-      prepareTransferBytes: [expectedNumericBytes],
+      prepareTransferBytes: [PACKED_FIXTURE_BYTES],
     });
   });
+  test.describe("WASM import recovery", () => {
+    test.skip(buildParser !== "wasm", "WASM build only");
+
+    for (const failure of ["blocked compilation", "stalled body stream"] as const) {
+      test(`finishes importing the sample after ${failure} and logs the parser`, async ({
+        page,
+      }) => {
+        const logs: string[] = [];
+        page.on("console", (message) => logs.push(message.text()));
+        await page.route("**/esxtopParser.worker-*.js", async (route) => {
+          const response = await route.fetch();
+          // Chromium loads nested workers outside page.route. Keep the
+          // injected failure and the body reader in this intercepted worker.
+          const headers = {
+            ...response.headers(),
+            "Content-Security-Policy":
+              failure === "blocked compilation"
+                ? "worker-src 'none'; script-src 'self'"
+                : "worker-src 'none'",
+          };
+          if (failure === "blocked compilation") {
+            await route.fulfill({ response, headers });
+            return;
+          }
+          // Reproduce a pending first read of the body. Keep the
+          // original file intact so the real Blob slice fallback must work.
+          const setup = `
+          const originalStream = Blob.prototype.stream;
+          let passes = 0;
+          Blob.prototype.stream = function() {
+            if (!(this instanceof File) && ++passes === 1) {
+              return new ReadableStream({type: "bytes"});
+            }
+            return originalStream.call(this);
+          };
+        `;
+          await route.fulfill({ response, headers, body: setup + (await response.text()) });
+        });
+        await page.goto("/", { waitUntil: "domcontentloaded" });
+        await page.getByTestId("file-input").setInputFiles(REAL_FIXTURE_PATH);
+        await expect(page.locator("cds-file")).toContainText("Loaded", { timeout: 20_000 });
+        await expect(page.locator("cds-internal-overlay")).toBeHidden();
+        const expectedParser = failure === "blocked compilation" ? "bytes" : "wasm";
+        const reason =
+          failure === "blocked compilation" ? "WASM initialization failed" : "Stream stalled";
+        expect(logs.some((message) => message.includes(reason))).toBe(true);
+        expect(logs).toContain(
+          `[esxtop:csv] Parsed ${expectedFingerprint.rowCount} rows with parser=${expectedParser}`,
+        );
+        const actual = await page.evaluate(
+          () =>
+            window.__ESXTOP_PERF__
+              ?.snapshot()
+              .durations.find(({ phase }) => phase === "worker.buildColumns")?.csv,
+        );
+        expect(actual?.parser).toBe(expectedParser);
+        expect(Boolean(actual?.wasmBytes)).toBe(expectedParser === "wasm");
+        const data = await page.evaluate(
+          (indexes) => window.__ESXTOP_PERF_DRIVER__?.verifyDataset(indexes),
+          expectedFingerprint.columnChecks.map(({ fieldIndex }) => fieldIndex),
+        );
+        expect(data?.columnChecks).toEqual(expectedFingerprint.columnChecks);
+      });
+    }
+  });
+});
+
+test("opens search from the compact header and preserves the filter across resizes", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 768, height: 720 });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const header = page.getByRole("banner");
+  const search = header.getByRole("button", { name: "Search", exact: true });
+  const close = header.getByRole("button", { name: "Close search" });
+  const input = header.getByRole("textbox", { name: "Filter metrics" });
+  const gear = header.getByRole("button", { name: "Settings" });
+  await expect(search).toHaveAttribute("aria-expanded", "false");
+  await expect(input).toBeHidden();
+  await search.click();
+  await expect(input).toBeFocused();
+  await expect(close).toHaveAttribute("aria-expanded", "true");
+  await input.fill("CPU");
+
+  await page.setViewportSize({ width: 769, height: 720 });
+  await expect(close).toBeHidden();
+  await expect(input).toHaveValue("CPU");
+  await expect(input).toBeFocused();
+  await page.setViewportSize({ width: 768, height: 720 });
+  await expect(close).toBeVisible();
+  await expect(input).toBeFocused();
+  await page.setViewportSize({ width: 1024, height: 720 });
+  await expect(close).toBeHidden();
+  await gear.focus();
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(close).toBeVisible();
+  await expect(input).toHaveValue("CPU");
+  await expect(gear).toBeFocused();
+  await expect(gear).toBeInViewport({ ratio: 1 });
+  await expect(input).toBeInViewport({ ratio: 1 });
+  await gear.click();
+  const dialog = page.locator("cds-modal");
+  await expect(dialog).toBeVisible();
+  await dialog.getByText("Cancel", { exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(input).toHaveValue("CPU");
+
+  await input.press("Escape");
+  await expect(search).toBeFocused();
+  await expect(input).toBeHidden();
+  await search.press("Enter");
+  await expect(input).toBeFocused();
+  await expect(input).toHaveValue("");
+  await close.click();
+  await expect(search).toBeFocused();
+  await expect(
+    header.locator(".branding").evaluate((element) => element.scrollWidth <= element.clientWidth),
+  ).resolves.toBe(true);
+});
+
+test("restores all metrics when a compact search is closed", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 720 });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  await page.getByTestId("file-input").setInputFiles({
+    name: "search.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from('"Time","\\Host\\CPU\\Usage","\\Host\\Memory\\Used"\n"now","12","10"\n'),
+  });
+  await expect(page.getByTestId("metric-row")).toHaveCount(1);
+  await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.expandMetricTree());
+  const cpu = page.locator('[data-testid="metric-row"][data-field-index="1"]');
+  const memory = page.locator('[data-testid="metric-row"][data-field-index="2"]');
+  await expect(cpu).toHaveCount(1);
+  await expect(memory).toHaveCount(1);
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByTestId("metric-filter").fill("cpu");
+  await expect(memory).toHaveCount(0);
+  await expect(cpu).toHaveCount(1);
+  await page.getByRole("button", { name: "Close search" }).click();
+  await expect(memory).toHaveCount(1);
+});
+
+test("keeps CSV import preferences local and applies them only on Save", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const gear = page.getByRole("button", { name: "Settings", exact: true });
+  await expect(gear).toBeVisible();
+  const position = await gear.boundingBox();
+  expect(position?.x).toBeGreaterThan((page.viewportSize()?.width ?? 0) * 0.9);
+  const panel = page.locator("cds-modal");
+  const save = page.getByTestId("settings-save");
+  await expect(panel).toHaveCount(0);
+  await gear.click();
+  await expect(panel).toBeVisible();
+  const compression = panel.getByRole("group", { name: "Compression" });
+  const parallel = panel.getByRole("group", { name: "Parallel loading" });
+  const block = panel.getByRole("combobox", { name: "Block size" });
+  await expect(parallel.getByRole("radio", { name: "Auto" })).toBeChecked();
+  await expect(block).toHaveValue("auto");
+  await expect(panel.getByRole("button", { name: "Save" })).toBeDisabled();
+  const hint = compression.locator("cds-control-message");
+  await expect(hint).toBeVisible();
+  await expect(hint).toContainText("file size and content");
+  const content = panel.locator("cds-modal-content");
+  await expect.poll(async () => (await content.boundingBox())?.width ?? 0).toBeGreaterThan(400);
+  const cancel = panel.getByText("Cancel", { exact: true });
+  await expect
+    .poll(async () => {
+      const left = await cancel.boundingBox();
+      const right = await save.boundingBox();
+      return Boolean(left && right && left.x < right.x && Math.abs(left.y - right.y) < 2);
+    })
+    .toBe(true);
+  await expect(compression.getByRole("radio", { name: "Auto", exact: true })).toBeChecked();
+  await expect(panel).not.toContainText(/dictionary|run length|best per column|zero columns/i);
+  await compression.getByText("Off", { exact: true }).click();
+  await expect(hint).toContainText("Skip compression");
+  await parallel.getByText("On", { exact: true }).click();
+  await block.selectOption("64");
+  await cancel.click();
+  await expect(panel).toHaveCount(0);
+
+  const rows = 100;
+  const file = Buffer.from('"Time","\\Host\\CPU\\Usage(%)"\n' + '"now","12"\n'.repeat(rows));
+  await page.getByTestId("file-input").setInputFiles({
+    name: "compressed.csv",
+    mimeType: "text/csv",
+    buffer: file,
+  });
+  const transferred = () =>
+    page.evaluate(() => window.__ESXTOP_PERF__?.snapshot().diagnostics.transferBytes);
+  await expect.poll(transferred).toBe(rows * 8);
+  await gear.click();
+  await expect(compression.getByRole("radio", { name: "Auto", exact: true })).toBeChecked();
+  await expect(parallel.getByRole("radio", { name: "Auto" })).toBeChecked();
+  await expect(block).toHaveValue("auto");
+  await parallel.getByText("Off", { exact: true }).click();
+  await block.selectOption("128");
+  await compression.getByText("On", { exact: true }).click();
+  await expect(hint).toContainText("Loading may take longer");
+  expect(await transferred()).toBe(rows * 8);
+  await expect(save).toHaveText("Save");
+  await save.click();
+  await expect.poll(transferred).toBe(12);
+  await expect
+    .poll(() => page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.numericColumn(0, 1)?.[99]))
+    .toBe(12);
+  await expect(page.locator("cds-file")).not.toContainText(/dictionary|best per column/i);
+  await page.reload();
+  await gear.click();
+  await expect(compression.getByRole("radio", { name: "On" })).toBeChecked();
+  await expect(parallel.getByRole("radio", { name: "Off" })).toBeChecked();
+  await expect(block).toHaveValue("128");
+  await compression.getByText("Off", { exact: true }).click();
+  await expect(save).toHaveText("Save");
+  await save.click();
+  await expect(panel).toHaveCount(0);
+  await page.evaluate(() => {
+    localStorage.setItem("esxtop.compression", "invalid");
+    localStorage.setItem("esxtop.parallelism", "invalid");
+    localStorage.setItem("esxtop.blockSizeMiB", "4096");
+  });
+  await page.reload();
+  await gear.click();
+  await expect(compression.getByRole("radio", { name: "Auto", exact: true })).toBeChecked();
+  await expect(parallel.getByRole("radio", { name: "Auto" })).toBeChecked();
+  await expect(block).toHaveValue("auto");
+  await page.keyboard.press("Escape");
+  await expect(panel).toHaveCount(0);
+});
+
+test("switches parsers for the open file only on Save and remembers the choice", async ({
+  page,
+}) => {
+  await page.addInitScript(() => localStorage.setItem("esxtop.parallelism", "on"));
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const gear = page.getByRole("button", { name: "Settings", exact: true });
+  const group = page.getByRole("group", { name: "CSV parser" });
+  const wasm = group.getByRole("radio", { name: "WebAssembly" });
+  const ts = group.getByRole("radio", { name: "TypeScript" });
+  const save = page.getByTestId("settings-save");
+  await gear.click();
+  await expect(page.locator("cds-modal")).toBeVisible();
+  if (buildParser !== "wasm") {
+    await expect(group).toHaveCount(0);
+    return;
+  }
+  await expect(wasm).toBeChecked();
+  await group.getByText("TypeScript", { exact: true }).click();
+  await page.getByText("Cancel", { exact: true }).click();
+
+  const streams = await page.evaluate(() => (navigator.hardwareConcurrency >= 2 ? 2 : 1));
+  const current = () =>
+    page.evaluate(() => {
+      const csv = window.__ESXTOP_PERF__?.snapshot().durations.find((item) => item.csv)?.csv;
+      const values = window.__ESXTOP_PERF_DRIVER__?.numericColumn(0, 1);
+      return [
+        csv?.parser,
+        Boolean(csv?.wasmBytes),
+        csv?.parallelism ?? 1,
+        values?.[0],
+        values?.[15],
+      ];
+    });
+  const rows = Array.from({ length: 16 }, (_, i) => `"now","${i + 1}"`);
+  await page.getByTestId("file-input").setInputFiles({
+    name: "switch.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from(['"Time","\\Host\\CPU\\Usage"', ...rows, ""].join("\n")),
+  });
+  const expectedWasm = ["wasm", true, streams, 1, 16];
+  await expect.poll(current).toEqual(expectedWasm);
+  await gear.click();
+  await group.getByText("TypeScript", { exact: true }).click();
+  expect(await current()).toEqual(expectedWasm);
+  await save.click();
+  await expect.poll(current).toEqual(["js", false, streams, 1, 16]);
+  await gear.click();
+  await group.getByText("WebAssembly", { exact: true }).click();
+  await save.click();
+  await expect.poll(current).toEqual(expectedWasm);
+  await gear.click();
+  await group.getByText("TypeScript", { exact: true }).click();
+  await save.click();
+  await expect.poll(current).toEqual(["js", false, streams, 1, 16]);
+  await page.reload();
+  await gear.click();
+  await expect(ts).toBeChecked();
+  await page.evaluate(() => localStorage.setItem("esxtop.parser", "invalid"));
+  await page.reload();
+  await gear.click();
+  await expect(wasm).toBeChecked();
+});
+
+test("uses the selected worker and block settings for the open file", async ({ page }) => {
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const gear = page.getByRole("button", { name: "Settings", exact: true });
+  const panel = page.locator("cds-modal");
+  const parallel = panel.getByRole("group", { name: "Parallel loading" });
+  const size = panel.getByRole("combobox", { name: "Block size" });
+  const save = page.getByTestId("settings-save");
+  await gear.click();
+  await panel.getByRole("group", { name: "Compression" }).getByText("On", { exact: true }).click();
+  await parallel.getByText("Off", { exact: true }).click();
+  await size.selectOption("8");
+  await save.click();
+
+  // Each constant column needs a 4-byte index and one double per block.
+  const width = 2048;
+  const rows = 1200;
+  const header = Array.from({ length: width }, (_, i) => '"\\\\Host\\CPU(' + i + ')\\Usage"').join(
+    ",",
+  );
+  const line = '"now"' + ',"12"'.repeat(width) + "\n";
+  await page.getByTestId("file-input").setInputFiles({
+    name: "blocks.csv",
+    mimeType: "text/csv",
+    buffer: Buffer.from('"Time",' + header + "\n" + line.repeat(rows)),
+  });
+  const expectBlocks = async (count: number, streams: number) => {
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const perf = window.__ESXTOP_PERF__?.snapshot();
+          const csv = perf?.durations.find((item) => item.csv)?.csv;
+          return [perf?.diagnostics.transferBytes, csv?.parallelism ?? 1];
+        }),
+      )
+      .toEqual([count * 12 * width, streams]);
+    await expect
+      .poll(() =>
+        page.evaluate(
+          ({ width, rows }) => window.__ESXTOP_PERF_DRIVER__?.numericColumn(0, width)?.[rows - 1],
+          { width, rows },
+        ),
+      )
+      .toBe(12);
+  };
+  await expectBlocks(3, 1);
+  await gear.click();
+  await size.selectOption("128");
+  await save.click();
+  await expectBlocks(1, 1);
+  // A 128 MiB target must not allocate 128 MiB for a 19 MiB range.
+  const scratch = await page.evaluate(
+    () => window.__ESXTOP_PERF__?.snapshot().durations.find((d) => d.csv)?.csv?.scratchBytes,
+  );
+  expect(scratch).toBeLessThan(24 * 1024 * 1024);
+
+  await gear.click();
+  await parallel.getByText("On", { exact: true }).click();
+  await size.selectOption("8");
+  await save.click();
+  const multicore = await page.evaluate(() => navigator.hardwareConcurrency >= 2);
+  await expectBlocks(multicore ? 4 : 3, multicore ? 2 : 1);
+  await gear.click();
+  await parallel.getByText("Auto", { exact: true }).click();
+  await save.click();
+  await expectBlocks(3, 1);
 });

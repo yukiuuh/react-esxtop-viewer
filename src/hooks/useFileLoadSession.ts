@@ -4,6 +4,7 @@ import { logMemorySnapshotToConsole, logPerfSessionToConsole } from "../devPerf"
 import { nextLoadSessionId } from "../models/loadSession";
 import type { LoadSessionId } from "../models/loadSession";
 import { activePerfSessionId, perfCollector, recordPerfDuration } from "../perf/collector";
+import type { CsvImportOptions } from "../parsers/importOptions";
 import { formatLoadProgress } from "../services/loadProgress";
 import { FileLoadError, isFileLoadAbortError, loadFiles } from "../services/fileLoadService";
 
@@ -36,7 +37,7 @@ export const useFileLoadSession = (
   );
 
   return useCallback(
-    async (files: File[]) => {
+    async (files: File[], settings: CsvImportOptions) => {
       if (files.length === 0) {
         const clearStartedAtMs = performance.now();
         const session = activeSessionRef.current;
@@ -76,6 +77,7 @@ export const useFileLoadSession = (
 
       try {
         const result = await loadFiles(files, {
+          ...settings,
           sessionId,
           signal: controller.signal,
           onProgress(event) {
@@ -119,11 +121,13 @@ export const useFileLoadSession = (
 
         activeSessionRef.current = null;
         abortSession(ownedSession);
+        // Superseded sessions returned above. Even a browser-initiated abort
+        // of the current session must clear its loading state.
+        dispatch({ type: "load-failed", sessionId });
         if (isFileLoadAbortError(loadError)) return;
 
         console.error("File processing failed:", loadError);
         perfCollector.recordError(loadError.message);
-        dispatch({ type: "load-failed", sessionId });
         if (loadError instanceof FileLoadError) {
           logPerfSessionToConsole({
             startedAt,

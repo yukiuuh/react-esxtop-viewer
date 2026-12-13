@@ -80,13 +80,13 @@ jobs:
             -e CI=1 \
             workspace yarn lint
 
-      - name: Unit tests
+      - name: Unit tests with WebAssembly and TypeScript
         if: ${{ always() && steps.docker_image.outcome == 'success' }}
         run: |
           docker compose run --rm \
             --user "${CONTAINER_UID}:${CONTAINER_GID}" \
             -e CI=1 \
-            workspace yarn test:unit
+            workspace sh -ec 'yarn test:unit && ESXTOP_CSV_PARSER=js yarn test:unit'
 
       - name: Verify the complete real-data fixture
         if: ${{ always() && steps.docker_image.outcome == 'success' }}

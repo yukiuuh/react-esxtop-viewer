@@ -6,6 +6,7 @@ import {
   METRIC_COLUMN_STORE_LAYOUT,
   METRIC_SCHEMA_LAYOUT,
   METRIC_SCHEMA_TRANSFER_LAYOUT,
+  PACKED_COLUMN_STORE_LAYOUT,
   type ParsedMetricSchemaTransfer,
   type ParseWorkerCommand,
   type ParseWorkerRequest,
@@ -129,7 +130,7 @@ const requireDoneResponse = (
 type FlatMetricSchema = Extract<ParsedMetricSchemaTransfer, { readonly type: "flat" }>;
 
 const createFlatMetricSchema = (): FlatMetricSchema => {
-  const strings = ["Timestamp", "Metric", "root"];
+  const strings = ["root", "Metric", "", "Timestamp"];
   return {
     type: "flat",
     layout: METRIC_SCHEMA_LAYOUT,
@@ -137,9 +138,8 @@ const createFlatMetricSchema = (): FlatMetricSchema => {
     headerSha256: HEADER_SHA256,
     fieldCount: 2,
     stringBytes: new TextEncoder().encode(JSON.stringify(strings)).buffer,
-    fieldStringIndexes: new Uint32Array([0, 1]).buffer,
-    nodeIdStringIndexes: new Uint32Array([2, 1]).buffer,
-    nodePathStringIndexes: new Uint32Array([2, 1]).buffer,
+    fieldParts: new Uint32Array([2, 3, 2, 1]).buffer,
+    nodeIdStringIndexes: new Uint32Array([0, 1]).buffer,
     nodeFieldIndexes: new Int32Array([-1, 1]).buffer,
     nodeParentIndexes: new Int32Array([-1, 0]).buffer,
   };
@@ -189,6 +189,26 @@ describe("esxtopParser worker lifecycle", () => {
     for (const controller of testControllers) controller.abort();
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
+  });
+
+  test("limits idle time without imposing a total time limit on an active import", async () => {
+    vi.useFakeTimers();
+    try {
+      const { parsePromise, request, worker } = startParse();
+      vi.advanceTimersByTime(55_000);
+      worker.emitMessage(createResponse("progress", request));
+      vi.advanceTimersByTime(55_000);
+      expect(worker.terminate).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(5_000);
+      await expect(parsePromise).rejects.toMatchObject({
+        message: "CSV import stopped responding",
+      });
+      expect(worker.terminate).toHaveBeenCalledTimes(1);
+      expect(perfCollector.snapshot().diagnostics.activeWorkerCount).toBe(0);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   test("rejects and terminates exactly once for an unknown response variant", async () => {
@@ -349,7 +369,7 @@ describe("esxtopParser worker lifecycle", () => {
     expect(result.fields).toEqual(["Timestamp", "Metric"]);
     expect(result.fieldTree).toEqual({
       id: "root",
-      path: "root",
+      path: "",
       field_index: -1,
       children: [{ id: "Metric", path: "Metric", field_index: 1, children: [] }],
     });
@@ -358,6 +378,17 @@ describe("esxtopParser worker lifecycle", () => {
   test.each([
     ["transfer layout", { transferLayout: "unknown-layout" }, "malformed flat schema"],
     ["string table", { stringBytes: new Uint8Array([0]).buffer }, "malformed flat schema"],
+    ["truncated name", { fieldParts: new ArrayBuffer(4) }, "malformed flat schema"],
+    ["missing names", { fieldParts: new ArrayBuffer(0) }, "invalid field count"],
+    [
+      "invalid name",
+      { fieldParts: new Uint32Array([2, 3, 2, 7]).buffer },
+      "invalid field name index",
+    ],
+    ["field count", { fieldCount: 3 }, "invalid field count"],
+    ["node lengths", { nodeIdStringIndexes: new Uint32Array([0]).buffer }, "malformed flat schema"],
+    ["node id", { nodeIdStringIndexes: new Uint32Array([0, 7]).buffer }, "invalid node metadata"],
+    ["root", { nodeIdStringIndexes: new Uint32Array([1, 0]).buffer }, "valid root"],
     [
       "parent index",
       { nodeParentIndexes: new Int32Array([-1, 2]).buffer },
@@ -619,6 +650,36 @@ describe("esxtopParser worker lifecycle", () => {
     });
   });
 
+  test("receives packed columns and counts the transferred index in the session total", async () => {
+    const { parsePromise, request, worker } = startParse();
+    const done = requireDoneResponse(request);
+    const numericBuffer = new Float64Array([7, -0]).buffer;
+    const columnSlots = new Uint32Array([0, 1, 0]).buffer;
+    worker.emitMessage({
+      ...done,
+      result: {
+        ...done.result,
+        store: {
+          layout: PACKED_COLUMN_STORE_LAYOUT,
+          columnCount: 4,
+          rowCount: 2,
+          timestamps: ["a", "b"],
+          numericBuffer,
+          columnSlots,
+        },
+        transferredNumericBytes: 28,
+      },
+    });
+    const { storage } = await parsePromise;
+    if (storage.type !== "column-store") throw new Error("Expected column store");
+    expect(storage.transferredNumericBytes).toBe(28);
+    expect(perfCollector.snapshot().diagnostics.transferBytes).toBe(28);
+    expect(storage.metricStore.getColumn(1)).toEqual(new Float64Array(2));
+    const column = storage.metricStore.getColumn(2) as Float64Array;
+    expect(column.buffer).toBe(numericBuffer);
+    expect(Array.from(column)).toEqual([7, -0]);
+  });
+
   test("accepts a timestamp-only transfer with an empty numeric buffer", async () => {
     const { parsePromise, request, worker } = startParse();
     const done = requireDoneResponse(request);
@@ -659,6 +720,9 @@ describe("esxtopParser worker lifecycle", () => {
     ["timestamp count", { timestamps: [] }],
     ["numeric buffer type", { numericBuffer: new Uint8Array(8) }],
     ["numeric buffer length", { numericBuffer: new ArrayBuffer(16) }],
+    ["missing packed index", { layout: PACKED_COLUMN_STORE_LAYOUT }],
+    ["unexpected dense index", { columnSlots: new ArrayBuffer(0) }],
+    ["uncounted index", { layout: PACKED_COLUMN_STORE_LAYOUT, columnSlots: new ArrayBuffer(4) }],
   ] as const)("rejects a done result with malformed store %s", async (_label, storePatch) => {
     const { parsePromise, request, worker } = startParse();
     const done = requireDoneResponse(request);
@@ -755,10 +819,7 @@ describe("esxtopParser worker lifecycle", () => {
     ["a non-string path", { id: "root", path: 1, field_index: 0, children: [] }],
     ["a non-integer field index", { id: "root", path: "root", field_index: 0.5, children: [] }],
     ["non-array children", { id: "root", path: "root", field_index: 0, children: {} }],
-    [
-      "a malformed child",
-      { id: "root", path: "root", field_index: 0, children: [{}] },
-    ],
+    ["a malformed child", { id: "root", path: "root", field_index: 0, children: [{}] }],
   ] as const)("rejects a done result whose field tree is %s", async (_label, fieldTree) => {
     const { parsePromise, request, worker } = startParse();
     const done = requireDoneResponse(request);

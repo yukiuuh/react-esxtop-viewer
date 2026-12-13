@@ -1,3 +1,6 @@
+import type { BlockCompression } from "./compression";
+import type { CsvImportOptions } from "./importOptions";
+import type { EncodedBlock } from "./columnCodec";
 import type { WorkerPerfSample } from "../../perf/types";
 import type { TreeNode } from "../TreeNode";
 import type { LoadSessionId } from "../models/loadSession";
@@ -7,10 +10,12 @@ export type ParseRequestId = string;
 export type HeaderSha256 = string;
 
 export const METRIC_COLUMN_STORE_LAYOUT = "float64-column-major-v1" as const;
+export const BLOCK_COLUMN_STORE_LAYOUT = "metric-blocks-v1" as const;
+export const PACKED_COLUMN_STORE_LAYOUT = "float64-column-major-packed-v1" as const;
 // Bump this whenever header decoding or field-tree semantics change. A cached
 // schema is reusable only within the exact layout contract.
 export const METRIC_SCHEMA_LAYOUT = "esxtop-field-tree-v1" as const;
-export const METRIC_SCHEMA_TRANSFER_LAYOUT = "esxtop-field-tree-flat-v2" as const;
+export const METRIC_SCHEMA_TRANSFER_LAYOUT = "esxtop-field-tree-flat-v4" as const;
 
 export interface KnownMetricSchema {
   readonly layout: typeof METRIC_SCHEMA_LAYOUT;
@@ -23,18 +28,35 @@ export type ParseWorkerRequest = {
   readonly requestId: ParseRequestId;
   readonly sessionId: LoadSessionId;
   readonly file: File;
+  readonly options: CsvImportOptions;
   readonly knownSchemas: readonly KnownMetricSchema[];
 };
 
 export type ParseWorkerCommand = ParseWorkerRequest;
 
-export interface TransferredMetricColumnStore {
-  readonly layout: typeof METRIC_COLUMN_STORE_LAYOUT;
+export type TransferredMetricColumnStore = {
   readonly rowCount: number;
   readonly columnCount: number;
   readonly timestamps: string[];
-  readonly numericBuffer: ArrayBuffer;
-}
+} & (
+  | {
+      readonly layout: typeof METRIC_COLUMN_STORE_LAYOUT;
+      readonly numericBuffer: ArrayBuffer;
+      readonly columnSlots?: never;
+    }
+  | {
+      readonly layout: typeof PACKED_COLUMN_STORE_LAYOUT;
+      readonly numericBuffer: ArrayBuffer;
+      readonly columnSlots: ArrayBuffer;
+    }
+  | {
+      readonly layout: typeof BLOCK_COLUMN_STORE_LAYOUT;
+      readonly compression: BlockCompression | "off";
+      readonly numericBuffer?: never;
+      readonly columnSlots?: never;
+      readonly blocks: readonly EncodedBlock[];
+    }
+);
 
 export type ParsedMetricSchemaTransfer =
   | {
@@ -57,9 +79,8 @@ export type ParsedMetricSchemaTransfer =
       readonly headerSha256: HeaderSha256;
       readonly fieldCount: number;
       readonly stringBytes: ArrayBuffer;
-      readonly fieldStringIndexes: ArrayBuffer;
+      readonly fieldParts: ArrayBuffer;
       readonly nodeIdStringIndexes: ArrayBuffer;
-      readonly nodePathStringIndexes: ArrayBuffer;
       readonly nodeFieldIndexes: ArrayBuffer;
       readonly nodeParentIndexes: ArrayBuffer;
     };

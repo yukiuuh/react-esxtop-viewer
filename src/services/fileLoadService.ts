@@ -1,14 +1,13 @@
-import type { PerfDurationSample } from "../../perf/types";
 import { FileLoadMetric, FileLoadStepMetric } from "../devPerf";
-import {
-  createDatasetSource,
-  Dataset,
-  DatasetSource,
-  MetricColumnStore,
-} from "../models/dataset";
+import { createDatasetSource, Dataset, DatasetSource, MetricColumnStore } from "../models/dataset";
 import type { LoadSessionId } from "../models/loadSession";
 import { esxtopParser } from "../parsers/esxtopParser";
-import { FileParser, getParsedMetricRowCount, toDataset } from "../parsers/types";
+import {
+  FileParser,
+  getParsedMetricRowCount,
+  type ParseFileOptions,
+  toDataset,
+} from "../parsers/types";
 import { ParseWorkerError } from "../parsers/workerProtocol";
 import type { WorkerErrorData } from "../parsers/workerProtocol";
 import { perfCollector, recordPerfDuration } from "../perf/collector";
@@ -16,11 +15,7 @@ import { LoadProgressEvent } from "./loadProgress";
 
 export const MAX_CONCURRENT_WORKERS = 1;
 
-export interface LoadFilesOptions {
-  readonly sessionId: LoadSessionId;
-  readonly signal: AbortSignal;
-  readonly onProgress?: (event: LoadProgressEvent) => void;
-  readonly onMeasure?: (sample: PerfDurationSample) => void;
+export interface LoadFilesOptions extends ParseFileOptions {
   readonly parsers?: readonly FileParser[];
 }
 
@@ -160,11 +155,9 @@ const loadFile = async (
   file: File,
   source: DatasetSource,
   parsers: readonly FileParser[],
-  sessionId: LoadSessionId,
-  signal: AbortSignal,
-  onProgress?: (event: LoadProgressEvent) => void,
-  onMeasure?: (sample: PerfDurationSample) => void,
+  options: ParseFileOptions,
 ): Promise<FileLoadAttempt> => {
+  const { sessionId, signal, onProgress } = options;
   const fileStart = performance.now();
   const steps: FileLoadStepMetric[] = [];
   let metricFieldCount = 0;
@@ -190,10 +183,8 @@ const loadFile = async (
 
     const parseStart = performance.now();
     const parsed = await parser.parse(file, {
-      sessionId,
-      signal,
+      ...options,
       onProgress: (event) => progressTracker.emit(event),
-      ...(onMeasure ? { onMeasure } : {}),
     });
     throwIfAborted(signal, file.name);
     metricFieldCount = parsed.fields.length;
@@ -269,11 +260,8 @@ const loadFile = async (
 const processFileQueue = async (
   files: readonly File[],
   parsers: readonly FileParser[],
-  sessionId: LoadSessionId,
-  signal: AbortSignal,
+  options: ParseFileOptions,
   abortQueue: () => void,
-  onProgress?: (event: LoadProgressEvent) => void,
-  onMeasure?: (sample: PerfDurationSample) => void,
 ): Promise<IndexedFileLoadAttempt[]> => {
   const completedResults: IndexedFileLoadAttempt[] = [];
   let nextSelectionOrdinal = 0;
@@ -297,10 +285,7 @@ const processFileQueue = async (
         queuedFile.file,
         createDatasetSource(queuedFile.file, queuedFile.selectionOrdinal),
         parsers,
-        sessionId,
-        signal,
-        onProgress,
-        onMeasure,
+        options,
       );
       completedResults.push({
         selectionOrdinal: queuedFile.selectionOrdinal,
@@ -339,10 +324,9 @@ const releaseParserSessions = async (
 
 export const loadFiles = async (
   files: readonly File[],
-  options: LoadFilesOptions,
+  { parsers = availableParsers, ...options }: LoadFilesOptions,
 ): Promise<LoadFilesResult> => {
   const selectedFiles = [...files];
-  const parsers = options.parsers ?? availableParsers;
   const batchController = new AbortController();
   const abortBatch = (): void => batchController.abort();
   options.signal.addEventListener("abort", abortBatch, { once: true });
@@ -352,11 +336,8 @@ export const loadFiles = async (
     const indexedResults = await processFileQueue(
       selectedFiles,
       parsers,
-      options.sessionId,
-      batchController.signal,
+      { ...options, signal: batchController.signal },
       abortBatch,
-      options.onProgress,
-      options.onMeasure,
     );
     const results: FileLoadSuccess[] = [];
     const datasets: Dataset[] = [];

@@ -1,3 +1,4 @@
+import type { CompressionMode } from "../src/parsers/compression";
 import type { DatasetId } from "../src/models/dataset";
 import type { LoadSessionId } from "../src/models/loadSession";
 export type { DatasetId } from "../src/models/dataset";
@@ -39,6 +40,24 @@ export interface PerfDurationSample {
   readonly seriesCount?: number;
   readonly pointCount?: number;
   readonly transferBytes?: number;
+  readonly csv?: {
+    readonly parser: "js" | "bytes" | "wasm";
+    readonly parallelism?: number;
+    readonly readMs?: number;
+    readonly newlineMs?: number;
+    readonly numericMs?: number;
+    readonly inputMs: number;
+    readonly inputBytes: number;
+    readonly outputMs?: number;
+    // Older comparison builds measured the transpose separately.
+    readonly transposeMs?: number;
+    readonly outputWriteBytes?: number;
+    readonly columnIndexBytes?: number;
+    readonly compression?: Exclude<CompressionMode, "auto">;
+    readonly wasmBytes: number;
+    readonly wasmPackedBlocks?: number;
+    readonly scratchBytes: number;
+  };
 }
 
 export interface WorkerPerfSample extends PerfDurationSample {
@@ -280,6 +299,8 @@ export type PerfScenarioRunCounts = {
 };
 
 export interface PerfRunConfiguration {
+  // Reports predating compact storage measured the dense fixture buffer.
+  readonly columnStorage?: "packed-v1";
   readonly warmupRuns: number;
   readonly scenarioRunCounts: PerfScenarioRunCounts;
   readonly observedWorkerConcurrency: number;

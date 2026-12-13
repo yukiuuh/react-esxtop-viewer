@@ -1,5 +1,15 @@
 # syntax=docker/dockerfile:1.7
 
+FROM rust:1.88.0-slim-bookworm@sha256:38bc5a86d998772d4aec2348656ed21438d20fcdce2795b56ca434cf21430d89 AS csv-wasm
+RUN rustup target add wasm32-unknown-unknown
+WORKDIR /build/wasm-csv
+COPY wasm-csv/ ./
+RUN cargo test --locked && \
+    cargo build --locked --target wasm32-unknown-unknown --release && \
+    mkdir /csv && \
+    cp target/wasm32-unknown-unknown/release/esxtop_csv.wasm /csv/ && \
+    sha256sum Cargo.toml Cargo.lock rust-toolchain.toml src/*.rs > /csv/sources.sha256
+
 FROM node:24.4.1-bookworm-slim@sha256:36ae19f59c91f3303c7a648f07493fe14c4bd91320ac8d898416327bacf1bbfa AS dependencies
 
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
@@ -37,6 +47,9 @@ RUN set -eu; \
     chown -R node:node /workspace/node_modules /home/node/.cache; \
     chmod -R a+rX /ms-playwright
 
+# Keep the module outside the Compose bind mount.
+COPY --from=csv-wasm /csv/ /opt/esxtop-csv/
+ENV ESXTOP_CSV_WASM_PATH=/opt/esxtop-csv/esxtop_csv.wasm
 COPY --chmod=755 docker/entrypoint.sh /usr/local/bin/esxtop-viewer-entrypoint
 COPY --chown=node:node . .
 
@@ -47,8 +60,10 @@ CMD ["yarn", "dev", "--host", "0.0.0.0", "--port", "5173"]
 FROM dependencies AS web-build
 
 ARG BASE_PATH
-ENV NODE_ENV=production
+ENV NODE_ENV=production \
+    ESXTOP_CSV_WASM_PATH=/opt/esxtop-csv/esxtop_csv.wasm
 
+COPY --from=csv-wasm /csv/ /opt/esxtop-csv/
 COPY . .
 RUN corepack yarn build
 

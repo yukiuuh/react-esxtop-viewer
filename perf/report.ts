@@ -355,6 +355,7 @@ const isConfiguration = (value: JsonValue | undefined): boolean => {
   return (
     isNumber(value["warmupRuns"]) &&
     isNumber(value["observedWorkerConcurrency"]) &&
+    (value["columnStorage"] === undefined || value["columnStorage"] === "packed-v1") &&
     validProfile &&
     PERF_SCENARIO_IDS.every((scenarioId) => isNumber(scenarioRunCounts[scenarioId]))
   );

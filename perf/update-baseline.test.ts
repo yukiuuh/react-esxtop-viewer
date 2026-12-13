@@ -316,7 +316,7 @@ describe("formal performance baseline guard", () => {
         ...formal,
         fixture: { ...formal.fixture, sha256: "a".repeat(64) },
       }),
-    ).toThrow("fixture.sha256 must match testdata/real/expected.json");
+    ).toThrow("fixture.sha256 must match tests/fixtures/esxtop_sample.expected.json");
   });
 
   test("requires a complete and internally consistent type-hole audit", () => {

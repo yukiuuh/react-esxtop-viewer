@@ -460,8 +460,8 @@ export const retainedHeapAfterGarbageCollection = (
   return sample.usedJSHeapSize;
 };
 
-const withTemporaryFixtureCopies = async <Result>(
-  fixturePath: string,
+export const withTemporaryCsvFiles = async <Result>(
+  fixturePath: string | undefined,
   count: number,
   operation: (paths: readonly string[]) => Promise<Result>,
 ): Promise<Result> => {
@@ -471,7 +471,7 @@ const withTemporaryFixtureCopies = async <Result>(
   );
 
   try {
-    await Promise.all(copies.map((copyPath) => copyFile(fixturePath, copyPath)));
+    if (fixturePath) await Promise.all(copies.map((copyPath) => copyFile(fixturePath, copyPath)));
     return await operation(copies);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -575,7 +575,7 @@ const R2: PerfScenarioDefinition = {
   id: "R2",
   name: "two renamed real-data files load",
   run: (browser, baseURL, fixturePath, measurement) =>
-    withTemporaryFixtureCopies(fixturePath, 2, (copies) =>
+    withTemporaryCsvFiles(fixturePath, 2, (copies) =>
       runWithPage(browser, baseURL, async (page) => {
         await resetCollector(page, "R2");
         await measurement.resetContainerMemoryPeak();
@@ -691,7 +691,7 @@ const R6: PerfScenarioDefinition = {
   id: "R6",
   name: "replace an in-flight load session",
   run: (browser, baseURL, fixturePath, measurement) =>
-    withTemporaryFixtureCopies(fixturePath, 1, (copies) =>
+    withTemporaryCsvFiles(fixturePath, 1, (copies) =>
       runWithPage(browser, baseURL, async (page) => {
         const replacement = copies[0];
         if (!replacement) throw new Error("R6 replacement fixture was not created");

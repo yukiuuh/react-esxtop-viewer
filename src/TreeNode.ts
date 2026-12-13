@@ -33,42 +33,32 @@ export const findTreeNodeByPath = (root: TreeNode, path: string): TreeNode | nul
   return null;
 };
 
-const filterTree = (tree: TreeNode, filterString?: string): TreeNode => {
-  const MIN_FILTER_STRING = 2;
-  const isCaseInsensitive = filterString?.toLowerCase() == filterString;
-  const nodeMatches = (node: TreeNode): boolean => {
-    if (!filterString || filterString.length <= MIN_FILTER_STRING) {
-      return true;
-    }
+type TreeFilter = (matches: (id: string) => boolean) => TreeNode;
+const indexedFilters = new WeakMap<TreeNode, TreeFilter>();
 
-    return isCaseInsensitive
-      ? node.id.toLowerCase().includes(filterString)
-      : node.id.includes(filterString);
-  };
-
-  if (!filterString || filterString.length <= MIN_FILTER_STRING || nodeMatches(tree)) {
-    return tree;
-  }
-  const filteredNode: TreeNode = {
-    id: tree.id,
-    field_index: tree.field_index,
-    children: [],
-    path: tree.path,
-  };
-
-  if (tree.children) {
-    for (const child of tree.children) {
-      const filteredChild = filterTree(child, filterString);
-      if (
-        filteredChild.id.length > 0 &&
-        (filteredChild.children.length > 0 || nodeMatches(filteredChild))
-      ) {
-        filteredNode.children.push(filteredChild);
-      }
-    }
-  }
-
-  return filteredNode;
+export const registerIndexedTreeFilter = (tree: TreeNode, filter: TreeFilter): void => {
+  indexedFilters.set(tree, filter);
 };
 
-export { filterTree };
+export const filterTree = (tree: TreeNode, keyword?: string): TreeNode => {
+  if (!keyword || keyword.length < 3) return tree;
+  const ignoreCase = keyword === keyword.toLowerCase();
+  const matches = (id: string) => (ignoreCase ? id.toLowerCase() : id).includes(keyword);
+  const indexed = indexedFilters.get(tree);
+  if (indexed) return indexed(matches);
+
+  // A matching node keeps its subtree. Only ancestors of matches need new arrays.
+  const visit = (node: TreeNode): TreeNode | undefined => {
+    if (matches(node.id)) return node;
+
+    let children: TreeNode[] | undefined;
+    for (const child of node.children) {
+      if (!child.id) continue;
+      const match = visit(child);
+      if (match) (children ??= []).push(match);
+    }
+    return children && { ...node, children };
+  };
+
+  return visit(tree) ?? { ...tree, children: [] };
+};

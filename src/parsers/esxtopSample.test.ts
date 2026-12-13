@@ -1,17 +1,16 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
-import { resolve } from "node:path";
-import { describe, expect, test } from "vite-plus/test";
-import expectedFingerprint from "../../testdata/real/expected.json";
-import { parseCsvHeaderLine } from "../parsers/csvFormat";
-import { computeEsxtopFieldTree } from "../parsers/esxtopTree";
-
-const samplePath = resolve(__dirname, "../../testdata/real/esxtop_sample.csv");
-const sampleHeader = readFileSync(samplePath, "utf-8").split("\n")[0] || "";
+import { beforeAll, describe, expect, test } from "vite-plus/test";
+import { readRealDataFields } from "../../scripts/lib/real-data-fingerprint";
+import expectedFingerprint from "../../tests/fixtures/esxtop_sample.expected.json";
+import { computeEsxtopFieldTree } from "./esxtopTree";
 
 describe("esxtop sample fixture", () => {
+  let fields: string[];
+  beforeAll(async () => {
+    fields = await readRealDataFields();
+  });
+
   test("is anonymized and still parseable", () => {
-    const fields = parseCsvHeaderLine(sampleHeader);
     const serialized = fields.join(",");
 
     expect(fields[1]).toContain("\\esxtop-host.local\\");
@@ -20,7 +19,6 @@ describe("esxtop sample fixture", () => {
   });
 
   test("still exercises group and vcpu field splitting", () => {
-    const fields = parseCsvHeaderLine(sampleHeader);
     const tree = computeEsxtopFieldTree(fields);
     const rootNames = tree.children.map((node) => node.id);
 

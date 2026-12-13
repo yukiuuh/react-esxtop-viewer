@@ -59,6 +59,24 @@ describe("filterTree", () => {
 
     expect(filtered.children).toHaveLength(0);
   });
+
+  test("reuses matching subtrees without changing the source or a previous search", () => {
+    const group = filterTree(tree, "cpu");
+    const leaf = filterTree(tree, "Consumed");
+    expect(group.children).toHaveLength(1);
+    expect(group.children[0]).toBe(tree.children[0]);
+    expect(leaf.children[0]?.children[0]).toBe(tree.children[1]?.children[0]);
+    expect(filterTree(tree, "root")).toBe(tree);
+    expect(tree.children).toHaveLength(2);
+  });
+
+  test("keeps the root but skips unnamed branches even when their children match", () => {
+    const unnamed = { ...tree, id: "" };
+    expect(filterTree({ ...tree, children: [unnamed] }, "usage")).toEqual({
+      ...tree,
+      children: [],
+    });
+  });
 });
 
 describe("tree selection helpers", () => {

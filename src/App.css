@@ -14,3 +14,51 @@
   height: auto;
   scrollbar-width: thin;
 }
+
+.header-actions button.nav-link {
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  outline-color: currentColor;
+}
+
+@media screen and (max-width: 576px) {
+  .main-container .header .branding {
+    --clr-header-branding-padding: 0 0.6rem;
+    max-width: none;
+    flex-shrink: 1;
+  }
+
+  .header .branding .version {
+    display: none;
+  }
+}
+
+.header .search {
+  --clr-header-search-placeholder-text-color: var(--clr-header-font-color);
+}
+
+.header .search.expanded {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.header .search.expanded label {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding-inline: 0.8rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.header .search.expanded label::before {
+  margin: 0;
+}
+
+/* Keep focus while crossing Clarity's md breakpoint. React hides the form when collapsed. */
+.header .search label input[type="text"] {
+  display: inline-block;
+  flex: 1;
+  min-width: 0;
+}
