@@ -7,6 +7,7 @@ import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } 
 import "./App.css";
 import { useTimeSlices, usePlotPreview, type SlicePreview } from "./hooks/useTimeSlices";
 import TimeSliceDialog from "./TimeSliceDialog";
+import ExportCsv from "./ExportCsv";
 import "./TimeSlice.css";
 
 import { appReducer, initialState } from "./appState";
@@ -81,7 +82,7 @@ const App: React.FC = () => {
     : resolvedSelection?.dataset;
   const selectedNode =
     selectedDataset === resolvedSelection?.dataset ? (resolvedSelection?.node ?? null) : null;
-  const time = useTimeSlices(state.datasets, selectedDataset);
+  const time = useTimeSlices(state.datasets, selectedDataset, files);
   const resetSlices = time.clear;
   const loadSelection = useCallback(
     (selected: File[]) => {
@@ -355,7 +356,7 @@ const App: React.FC = () => {
           </div>
           <CdsDivider orientation="horizontal" cds-layout="align:shrink"></CdsDivider>
           <div cds-layout="align:shrink m:sm">
-            <div cds-layout="horizontal gap:md align:vertical-center">
+            <div className="ts-actions" cds-layout="horizontal gap:md align:vertical-center">
               <FileLoader
                 status={state.fileStatus}
                 loading={state.loading}
@@ -371,6 +372,7 @@ const App: React.FC = () => {
               >
                 EXPORT PNG
               </CdsButton>
+              <ExportCsv model={time} />
             </div>
           </div>
         </div>

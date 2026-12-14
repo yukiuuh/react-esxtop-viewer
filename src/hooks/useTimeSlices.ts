@@ -1,4 +1,4 @@
-import { useMemo, useState, useCallback } from "react";
+import { useMemo, useState, useEffect, useCallback } from "react";
 import type { Dataset } from "../models/dataset";
 import {
   day,
@@ -11,6 +11,7 @@ import {
   updateRange,
   type RangeState,
 } from "../timeSlice";
+import { downloadSelection, exportItems, type ExportItem } from "../csvExport";
 
 export interface SlicePreview {
   file: Dataset;
@@ -55,12 +56,15 @@ export function useRangeView(
   };
 }
 
-export function useTimeSlices(datasets: Dataset[], target: Dataset | undefined) {
+export function useTimeSlices(datasets: Dataset[], target: Dataset | undefined, input: File[]) {
   const data = useMemo(() => timeline(datasets), [datasets]);
   const source = target ?? datasets.find((d) => data.clocks.has(d)) ?? datasets[0];
   const [saved, setSaved] = useState<RangeState>(() => ({ individual: new Map(), shared: null }));
+  const [status, setStatus] = useState("");
+  const [busy, setBusy] = useState(false);
   const clear = useCallback(() => {
     setSaved({ individual: new Map(), shared: null });
+    setStatus("");
   }, []);
   const canShare = datasets.length > 1 && data.clocks.size === datasets.length;
   const windows = !canShare && saved.shared ? { ...saved, shared: null } : saved;
@@ -68,27 +72,21 @@ export function useTimeSlices(datasets: Dataset[], target: Dataset | undefined) 
   const { times, points, clock, bounds, key, range, quantum } = view;
   const shared = !!windows.shared;
   const sliced = shared || range[0] !== bounds[0] || range[1] !== bounds[1];
-  const items = useMemo(() => {
-    const names = new Set<string>();
-    return datasets.map(({ source: { id, fileName } }) => {
-      const safe =
-        fileName
-          .replace(/[\\/\p{Cc}:*?"<>|]/gu, "_")
-          .replace(/\.csv$/i, "")
-          .trim() || "capture";
-      let name = safe + ".csv";
-      for (let copy = 2; names.has(name.toLowerCase()); copy++) name = safe + " (" + copy + ").csv";
-      names.add(name.toLowerCase());
-      return { id, name };
-    });
-  }, [datasets]);
-  const { first, end } = indices(times, range);
+  const items = useMemo(
+    () => exportItems(datasets, input, data.clocks, windows.individual, windows.shared),
+    [datasets, input, data, windows],
+  );
+  const active = items.find((item) => item.id === key);
+  // A single pair of row offsets drives both the chart and the original CSV byte slices.
+  const first = active?.slice.first ?? 0;
+  const end = active?.slice.end ?? 0;
   const store = useMemo(
     () => (source ? restrict(source.metricStore, { first, end }, clock) : undefined),
     [source, first, end, clock],
   );
   const apply = useCallback((next: RangeState) => {
     setSaved(next);
+    setStatus("");
   }, []);
   const select = useCallback(
     (value: Interval) => apply(updateRange(windows, key, value)),
@@ -122,6 +120,22 @@ export function useTimeSlices(datasets: Dataset[], target: Dataset | undefined) 
     },
     [times, first, byTime, quantum, clock],
   );
+  useEffect(() => {
+    setStatus("");
+  }, [source, points]);
+  const save = async (files: ExportItem[]) => {
+    if (!files.length || busy) return false;
+    setBusy(true);
+    setStatus("");
+    try {
+      return await downloadSelection(files, shared);
+    } catch (e) {
+      setStatus(e instanceof Error ? e.message : "Could not save the CSV. Please try again.");
+      return false;
+    } finally {
+      setBusy(false);
+    }
+  };
   return {
     ...view,
     windows,
@@ -132,6 +146,7 @@ export function useTimeSlices(datasets: Dataset[], target: Dataset | undefined) 
     shared,
     canShare,
     items,
+    active,
     reset,
     zoom,
     store,
@@ -139,6 +154,10 @@ export function useTimeSlices(datasets: Dataset[], target: Dataset | undefined) 
     restoreIndividual: () => apply({ ...windows, shared: null }),
     count: end - first,
     source,
+    busy,
+    save,
+    status,
+    canSave: items.some((item) => !item.reason) && !busy,
     multiple: datasets.length > 1,
   };
 }

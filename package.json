@@ -30,6 +30,7 @@
     "@tauri-apps/api": "^2.10.1",
     "@tauri-apps/plugin-dialog": "~2.6.0",
     "@tauri-apps/plugin-fs": "~2.4.5",
+    "client-zip": "2.5.0",
     "modern-normalize": "^3.0.1",
     "plotly.js-dist-min": "^2.35.3",
     "react": "^18.3.1",
