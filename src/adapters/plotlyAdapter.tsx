@@ -45,7 +45,7 @@ const plotStyle = {
 } satisfies CSSProperties;
 const plotConfig = {
   responsive: false,
-  modeBarButtonsToRemove: ["toImage"],
+  modeBarButtonsToRemove: ["toImage", "select2d", "lasso2d"],
 } satisfies Partial<Config>;
 
 export type LegendSetting = {

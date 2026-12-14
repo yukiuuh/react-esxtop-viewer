@@ -5,6 +5,7 @@ type ChartAxisRange = [AxisRangeValue | undefined, AxisRangeValue | undefined];
 type ChartAxisLayout = {
   range?: ChartAxisRange;
   autorange?: boolean;
+  fixedrange?: boolean;
   rangemode?: "normal" | "tozero" | "nonnegative";
   showspikes?: boolean;
   tickmode?: "auto" | "linear" | "array";
@@ -14,6 +15,7 @@ type ChartAxisLayout = {
 export type ChartLayout = {
   xaxis?: ChartAxisLayout;
   yaxis?: ChartAxisLayout;
+  dragmode?: "zoom";
   hovermode?: "x";
   autosize?: boolean;
   title?: string;
@@ -33,7 +35,8 @@ export interface ChartRelayoutPatch {
 
 export const createBaseChartLayout = (title: string): ChartLayout =>
   ({
-    yaxis: { rangemode: "tozero" },
+    dragmode: "zoom",
+    yaxis: { rangemode: "tozero", fixedrange: true },
     xaxis: { showspikes: true, tickmode: "auto", nticks: 20 },
     hovermode: "x",
     autosize: true,

@@ -12,7 +12,7 @@
     "check:type-holes": "tsx scripts/check-type-holes.ts --mode enforce",
     "test:unit": "vp test",
     "fixture:update": "tsx scripts/update-real-fixture.ts",
-    "verify:real": "playwright test tests/real-data.spec.ts --workers=1",
+    "verify:real": "playwright test tests/real-data.spec.ts tests/time-slice.spec.ts --workers=1",
     "perf:real": "tsx perf/run.ts",
     "perf:compare": "tsx perf/compare.ts",
     "perf:update-baseline": "tsx perf/update-baseline.ts",
