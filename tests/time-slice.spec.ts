@@ -141,9 +141,7 @@ test("a bad first import reports its header and can be removed with the other fa
   const error = page.waitForEvent("console", (msg) =>
     msg.text().startsWith("[esxtop:csv] Import failed"),
   );
-  await page.getByTestId("files-action").click();
   const dlg = page.getByTestId("manage-files");
-  await expect(dlg.getByText("No files open")).toBeVisible();
   await input.setInputFiles(bad);
   await expect(dlg.locator("cds-grid-row")).toContainText("Invalid CSV header");
   await expect(dlg.locator('div[title*="Check the CSV header"]')).toHaveCount(1);

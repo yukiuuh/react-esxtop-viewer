@@ -4,11 +4,11 @@ Chart VMware ESXi performance counters from `esxtop` batch captures. Files stay 
 
 ## View a chart
 
-1. Open **Manage files** and select **Add files** to load one or more `esxtop` CSVs. Quoted and unquoted fields both work.
-2. Close the dialog, expand a file and select a metric or group.
+1. Select **Manage files** and choose one or more `esxtop` CSVs. Quoted and unquoted fields both work.
+2. Expand a file and select a metric or group.
 3. Select **Export PNG** to save the chart with its current time range.
 
-**Manage files** lets you add more captures, check import errors, remove selected files or clear the analysis. Its checkboxes only select files for removal.
+Reopen **Manage files** to add captures, review errors or remove files. Its checkboxes only select files for removal.
 
 To filter metrics, type at least three characters in the header. Open **Search** if the field is hidden. `cpu` matches any capitalization, while `Cpu` matches that exact case.
 

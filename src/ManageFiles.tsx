@@ -1,4 +1,12 @@
-import { memo, useCallback, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { createPortal } from "react-dom";
 import { CdsModal, CdsModalHeader, CdsModalContent, CdsModalActions } from "@cds/react/modal";
 import { CdsCheckbox } from "@cds/react/checkbox";
@@ -271,6 +279,7 @@ const FileRow = memo(function FileRow({
 export default function ManageFiles({ manager }: { manager: AnalysisFiles }) {
   const list = useSyncExternalStore(manager.subscribe, manager.rows);
   const [opened, setOpened] = useState(false);
+  const showFirstFailure = useRef(false);
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [selected, setSelected] = useState<Set<string>>(() => new Set());
   const deselect = () => setSelected(new Set());
@@ -290,6 +299,20 @@ export default function ManageFiles({ manager }: { manager: AnalysisFiles }) {
   const stats = { loaded: 0, queued: 0, failed: 0, loading: 0 };
   for (const file of list) stats[file.phase]++;
   const loading = list.find((f) => f.phase === "loading");
+  useEffect(() => {
+    if (!showFirstFailure.current) return;
+    if (stats.failed) setOpened(true);
+    if (stats.failed || (!stats.loading && !stats.queued)) showFirstFailure.current = false;
+  }, [stats.failed, stats.loading, stats.queued]);
+
+  const manage = () => {
+    if (!list.length) {
+      input.current?.click();
+      return;
+    }
+    showFirstFailure.current = false;
+    setOpened(true);
+  };
   const utc = opened && stats.loaded > 0 && list.every((row) => !row.capture || row.capture.utc);
   const visible = useMemo(() => {
     const text = query.toLocaleLowerCase().trim();
@@ -347,6 +370,7 @@ export default function ManageFiles({ manager }: { manager: AnalysisFiles }) {
     e.currentTarget.value = "";
     if (!files.length) return;
     resetFilters();
+    showFirstFailure.current = !opened && !list.length;
     manager.add(files);
   };
   const commit = () => {
@@ -378,7 +402,7 @@ export default function ManageFiles({ manager }: { manager: AnalysisFiles }) {
         size="sm"
         action="outline"
         aria-haspopup="dialog"
-        onClick={() => setOpened(true)}
+        onClick={manage}
       >
         <CdsIcon shape="folder" aria-hidden="true" />
         Manage files
