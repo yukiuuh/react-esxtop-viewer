@@ -1,4 +1,11 @@
-import { ClarityIcons, cogIcon, lineChartIcon, searchIcon, timesIcon } from "@cds/core/icon";
+import {
+  ClarityIcons,
+  clockIcon,
+  cogIcon,
+  lineChartIcon,
+  searchIcon,
+  timesIcon,
+} from "@cds/core/icon";
 import { CdsIcon } from "@cds/react/icon";
 import { useEffect, useRef, useState } from "react";
 import { scheduleFilterKeywordChange } from "./filterDebounce";
@@ -7,9 +14,12 @@ type Props = {
   onFilterKeywordChange?: (keyword: string) => void;
   appVersion?: string;
   onSettings: () => void;
+  sliceActive: boolean;
+  sliceTitle: string;
+  onSlice?: (() => void) | undefined;
 };
 
-ClarityIcons.addIcons(lineChartIcon, cogIcon, searchIcon, timesIcon);
+ClarityIcons.addIcons(clockIcon, lineChartIcon, cogIcon, searchIcon, timesIcon);
 
 // Clarity hides the header input at its md breakpoint.
 const compactHeader = "screen and (max-width: 768px)";
@@ -98,6 +108,21 @@ const Header: React.FC<Props> = (props) => {
             onClick={expanded ? closeSearch : () => setMode("expanded")}
           >
             <CdsIcon shape={expanded ? "times" : "search"} aria-hidden="true" />
+          </button>
+        )}
+        {props.onSlice && (
+          <button
+            id="slice-action"
+            type="button"
+            className="nav-link nav-icon"
+            data-testid="slice-action"
+            data-active={props.sliceActive}
+            title={props.sliceTitle}
+            aria-label="Time slice"
+            aria-haspopup="dialog"
+            onClick={props.onSlice}
+          >
+            <CdsIcon shape="clock" aria-hidden="true" />
           </button>
         )}
         <button

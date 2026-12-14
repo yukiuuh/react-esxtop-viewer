@@ -3,6 +3,9 @@ export type AxisRangeValue = number | string;
 type ChartAxisRange = [AxisRangeValue | undefined, AxisRangeValue | undefined];
 
 type ChartAxisLayout = {
+  type?: "date" | "category";
+  tickformat?: string;
+  hoverformat?: string;
   range?: ChartAxisRange;
   autorange?: boolean;
   fixedrange?: boolean;

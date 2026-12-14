@@ -6,11 +6,19 @@ Chart VMware ESXi performance counters from `esxtop` batch captures. Files stay 
 
 1. Under **Input File(s)**, choose one or more `esxtop` CSVs. Quoted and unquoted fields both work.
 2. Expand a file and select a metric or group.
-3. Select **Export** to save a PNG.
+3. Select **Export PNG** to save the chart with its current time range.
 
 To filter metrics, type at least three characters in the header. Open **Search** if the field is hidden. `cpu` matches any capitalization, while `Cpu` matches that exact case.
 
 To collect 60 samples at five-second intervals, run `esxtop -b -d 5 -n 60` on the ESXi host and save the output as a CSV file.
+
+## Time slice
+
+Drag horizontally on the chart to zoom. Double-click to reset the range.
+
+Click the clock icon in the header to preview a range with the slider or enter exact times. Select **Apply** to keep the range.
+
+Each file has its own range by default. Enable **Use shared range** to compare files over the same period.
 
 ## CSV settings
 

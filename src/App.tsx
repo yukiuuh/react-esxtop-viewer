@@ -5,6 +5,10 @@ import { CdsButton } from "@cds/react/button";
 import { CdsDivider } from "@cds/react/divider";
 import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import "./App.css";
+import { useTimeSlices, usePlotPreview, type SlicePreview } from "./hooks/useTimeSlices";
+import TimeSliceDialog from "./TimeSliceDialog";
+import "./TimeSlice.css";
+
 import { appReducer, initialState } from "./appState";
 import FileLoader from "./FileLoader";
 import Header from "./Header";
@@ -18,13 +22,13 @@ import {
 } from "./metricSelection";
 import MultiFileMetricBrowser, { MultiFileMetricBrowserHandle } from "./MultiFileMetricBrowser";
 import Settings, { readImportPreferences, type ImportPreferences } from "./Settings";
-import type { DatasetId } from "./models/dataset";
+import type { Dataset, DatasetId } from "./models/dataset";
 import PerformanceChart, { PerformanceChartHandle } from "./PerformanceChart";
 import { activePerfSessionId, perfCollector, recordPerfDuration } from "./perf/collector";
 import { findPerfMetricNode, verifyParsedDataset } from "./perf/driver";
-import { getDatasetMetricFields, getDatasetMetricStore } from "./services/fileLoadService";
+import { getDatasetMetricFields } from "./services/fileLoadService";
 import SplitPane from "./SplitPane";
-import { filterTree, isChartableNode, type TreeNode } from "./TreeNode";
+import { filterTree, isChartableNode, findTreeNodeByPath, type TreeNode } from "./TreeNode";
 
 const App: React.FC = () => {
   const [state, dispatch] = useReducer(appReducer, initialState);
@@ -57,32 +61,42 @@ const App: React.FC = () => {
 
   const [preferences, setPreferences] = useState(readImportPreferences);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const filesRef = useRef<File[]>([]);
-  const loadSelection = (files: File[]) => {
-    filesRef.current = files;
-    void handleFileChange(files, preferences);
-  };
-
+  const [files, setFiles] = useState<File[]>([]);
+  const [sliceOpen, setSliceOpen] = useState(false);
+  const [preview, setPreview] = useState<SlicePreview | null>(null);
+  const [focused, setFocused] = useState<string | null>(null);
+  const lastPaths = useRef(new Map<string, string>());
   const saveSettings = (next: ImportPreferences) => {
     setSettingsOpen(false);
     setPreferences(next);
-    if (filesRef.current.length) void handleFileChange(filesRef.current, next);
+    if (files.length) void handleFileChange(files, next);
   };
 
   const resolvedSelection = useMemo(
     () => resolveMetricSelection(state.datasets, state.selection),
     [state.datasets, state.selection],
   );
-  const selectedDataset = resolvedSelection?.dataset;
-  const selectedNode = resolvedSelection?.node ?? null;
-  const currentMetricField = useMemo(
-    () => getDatasetMetricFields(selectedDataset),
-    [selectedDataset],
+  const selectedDataset = focused
+    ? state.datasets.find((d) => d.source.id === focused)
+    : resolvedSelection?.dataset;
+  const selectedNode =
+    selectedDataset === resolvedSelection?.dataset ? (resolvedSelection?.node ?? null) : null;
+  const time = useTimeSlices(state.datasets, selectedDataset);
+  const resetSlices = time.clear;
+  const loadSelection = useCallback(
+    (selected: File[]) => {
+      setPreview(null);
+      setSliceOpen(false);
+      setFocused(null);
+      lastPaths.current.clear();
+      resetSlices();
+      setFiles(selected);
+      void handleFileChange(selected, preferences);
+    },
+    [handleFileChange, preferences, resetSlices],
   );
-  const currentMetricStore = useMemo(
-    () => getDatasetMetricStore(selectedDataset),
-    [selectedDataset],
-  );
+  const plot = usePlotPreview(time, preview);
+  const currentMetricField = useMemo(() => getDatasetMetricFields(plot.file), [plot.file]);
 
   const filteredDatasets = useMemo(() => {
     const startedAtMs = performance.now();
@@ -190,6 +204,8 @@ const App: React.FC = () => {
     (node: TreeNode, datasetId: DatasetId) => {
       if (!isChartableNode(node)) return;
 
+      setFocused(null);
+      lastPaths.current.set(datasetId, node.path);
       const nextToken = nextRenderMeasurementToken();
       const dataset = datasetsRef.current.find((candidate) => candidate.source.id === datasetId);
       if (!dataset) return;
@@ -215,6 +231,50 @@ const App: React.FC = () => {
     [nextRenderMeasurementToken],
   );
 
+  const metricForFile = useCallback(
+    (dataset: Dataset) => {
+      const id = dataset.source.id;
+      const nodePath = lastPaths.current.get(id) ?? selectedNode?.path;
+      const tree = dataset.metricFieldTree;
+      let node = nodePath ? findTreeNodeByPath(tree, nodePath) : null;
+      // An equivalent counter can be under a different, unambiguous host root.
+      if (
+        !node &&
+        nodePath &&
+        tree.children.length === 1 &&
+        selectedDataset?.metricFieldTree.children.length === 1
+      ) {
+        const [, ...path] = nodePath.split(" > ");
+        node = findTreeNodeByPath(tree, [tree.children[0]!.id, ...path].join(" > "));
+      }
+      return node && isChartableNode(node) ? node : null;
+    },
+    [selectedDataset, selectedNode],
+  );
+
+  const plotNode = useMemo(
+    () => (plot.file && plot.file !== time.source ? metricForFile(plot.file) : selectedNode),
+    [plot.file, time.source, selectedNode, metricForFile],
+  );
+
+  const focusFile = (id: string) => {
+    const dataset = state.datasets.find((d) => d.source.id === id);
+    if (!dataset) return;
+    const tree = dataset.metricFieldTree;
+    const node = metricForFile(dataset);
+    if (node) {
+      metricBrowserRef.current?.expandTo(id, node.path);
+      handleMetricSelected(node, id);
+    } else {
+      setFocused(id);
+      metricBrowserRef.current?.expandTo(id, (tree.children[0]?.path ?? "") + " > ");
+    }
+  };
+  const closeSlice = () => {
+    setPreview(null);
+    setSliceOpen(false);
+    document.getElementById("slice-action")?.focus();
+  };
   const handleExportToImage = useCallback(() => {
     void performanceChartRef.current?.exportToImage();
   }, []);
@@ -231,6 +291,20 @@ const App: React.FC = () => {
       <Header
         onFilterKeywordChange={handleFilterKeywordChange}
         onSettings={() => setSettingsOpen(true)}
+        sliceActive={time.sliced}
+        sliceTitle={
+          time.source
+            ? [
+                time.shared ? "Shared time slice" : "Time slice",
+                time.date,
+                time.format(time.range[0]) + " – " + time.format(time.range[1]),
+                time.zone,
+              ]
+                .filter(Boolean)
+                .join(" ")
+            : "Time slice"
+        }
+        onSlice={time.source && time.points.length ? () => setSliceOpen(true) : undefined}
         appVersion={import.meta.env.VITE_APP_VERSION}
       />
       <div cds-layout="horizontal align:stretch" style={{ height: "100%" }}>
@@ -242,19 +316,38 @@ const App: React.FC = () => {
                 loading={state.loading}
                 datasets={filteredDatasets}
                 resetKey={browserResetKey}
-                selection={state.selection}
+                selection={selectedNode ? state.selection : null}
                 onSelectedChange={handleMetricSelected}
               />
-              {selectedNode && selectedDataset && currentMetricStore ? (
-                <PerformanceChart
-                  ref={performanceChartRef}
-                  datasetId={selectedDataset.source.id}
-                  node={selectedNode}
-                  metricStore={currentMetricStore}
-                  metricField={currentMetricField}
-                  renderMeasurementToken={state.renderMeasurementToken}
-                  onRenderMeasured={handleMetricViewRendered}
-                />
+              {plotNode && plot.file && plot.store ? (
+                plot.store.rowCount || plot.previewing ? (
+                  <PerformanceChart
+                    axisRange={plot.axis}
+                    previewing={plot.previewing}
+                    onTimeZoom={time.zoom}
+                    onTimeReset={time.reset}
+                    ref={performanceChartRef}
+                    datasetId={plot.file.source.id}
+                    node={plotNode}
+                    metricStore={plot.store}
+                    metricField={currentMetricField}
+                    renderMeasurementToken={state.renderMeasurementToken}
+                    onRenderMeasured={handleMetricViewRendered}
+                  />
+                ) : (
+                  <div className="ts-empty">
+                    <span>No samples in this time range for {plot.file.source.fileName}.</span>
+                    <CdsButton
+                      size="sm"
+                      action="outline"
+                      onClick={() => (time.shared ? time.restoreIndividual() : time.reset())}
+                    >
+                      {time.shared ? "Use individual ranges" : "Reset range"}
+                    </CdsButton>
+                  </div>
+                )
+              ) : (focused || plot.previewing) && plot.file ? (
+                <div className="ts-empty">Select a metric in {plot.file.source.fileName}.</div>
               ) : (
                 <></>
               )}
@@ -273,15 +366,24 @@ const App: React.FC = () => {
                 cds-layout="align:right"
                 action="outline"
                 size="sm"
-                disabled={!selectedNode}
+                disabled={!selectedNode || !time.count}
                 onClick={handleExportToImage}
               >
-                EXPORT
+                EXPORT PNG
               </CdsButton>
             </div>
           </div>
         </div>
       </div>
+      {sliceOpen && time.source && (
+        <TimeSliceDialog
+          onPreview={setPreview}
+          model={time}
+          initialFile={time.source}
+          onFile={focusFile}
+          close={closeSlice}
+        />
+      )}
       {settingsOpen && (
         <Settings
           preferences={preferences}

@@ -45,6 +45,7 @@ const plotStyle = {
 } satisfies CSSProperties;
 const plotConfig = {
   responsive: false,
+  doubleClick: "autosize",
   modeBarButtonsToRemove: ["toImage", "select2d", "lasso2d"],
 } satisfies Partial<Config>;
 
@@ -54,6 +55,7 @@ export type LegendSetting = {
 };
 
 type PlotlyRelayoutInput = {
+  readonly "xaxis.range"?: readonly (string | number | Date | null)[] | undefined;
   readonly "xaxis.autorange"?: boolean;
   readonly "yaxis.autorange"?: boolean;
   readonly "xaxis.range[0]"?: string | number;
@@ -166,10 +168,11 @@ export const normalizeRelayoutEvent = (
   if (xAutorange !== undefined) patch.xAutorange = xAutorange;
   const yAutorange = event["yaxis.autorange"];
   if (yAutorange !== undefined) patch.yAutorange = yAutorange;
-  const xRangeStart = event["xaxis.range[0]"];
-  if (xRangeStart !== undefined) patch.xRangeStart = xRangeStart;
-  const xRangeEnd = event["xaxis.range[1]"];
-  if (xRangeEnd !== undefined) patch.xRangeEnd = xRangeEnd;
+  const xRangeStart = event["xaxis.range[0]"] ?? event["xaxis.range"]?.[0];
+  if (typeof xRangeStart === "number" || typeof xRangeStart === "string")
+    patch.xRangeStart = xRangeStart;
+  const xRangeEnd = event["xaxis.range[1]"] ?? event["xaxis.range"]?.[1];
+  if (typeof xRangeEnd === "number" || typeof xRangeEnd === "string") patch.xRangeEnd = xRangeEnd;
   const yRangeStart = event["yaxis.range[0]"];
   if (yRangeStart !== undefined) patch.yRangeStart = yRangeStart;
   const yRangeEnd = event["yaxis.range[1]"];

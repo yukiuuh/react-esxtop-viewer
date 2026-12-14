@@ -23,12 +23,9 @@ import type {
   PlotlyChartHandle,
   PlotlyChartRenderEvent,
 } from "./adapters/plotlyAdapter";
+import { plotStamp, plotTime, type Interval } from "./timeSlice";
 import { exportChartImage } from "./chartExport";
-import {
-  applyRelayoutToChartLayout,
-  createBaseChartLayout,
-  mergeChartLayout,
-} from "./chartLayout";
+import { applyRelayoutToChartLayout, createBaseChartLayout, mergeChartLayout } from "./chartLayout";
 import type { ChartLayout, ChartRelayoutPatch } from "./chartLayout";
 import {
   completeChartRenderMeasurement,
@@ -49,6 +46,10 @@ import { isChartableNode } from "./TreeNode";
 export type { LegendSetting } from "./adapters/plotlyAdapter";
 
 type Props = {
+  previewing?: boolean;
+  axisRange: Interval | undefined;
+  onTimeZoom: (left: number, right: number) => void;
+  onTimeReset: () => void;
   datasetId: DatasetId;
   node: TreeNode;
   metricStore: MetricColumnStore;
@@ -70,6 +71,10 @@ const PerformanceChart = memo(
   forwardRef<PerformanceChartHandle, Props>((props, ref) => {
     const {
       datasetId,
+      onTimeZoom,
+      axisRange,
+      previewing,
+      onTimeReset,
       node,
       metricStore,
       metricField,
@@ -163,26 +168,51 @@ const PerformanceChart = memo(
     const chartViewChanged = previousChartViewSignatureRef.current !== chartViewSignature;
 
     useLayoutEffect(() => {
-      if (previousChartViewSignatureRef.current === chartViewSignature) return;
+      if (previewing || previousChartViewSignatureRef.current === chartViewSignature) return;
       previousChartViewSignatureRef.current = chartViewSignature;
       setLegendSettings(defaultLegendSettings);
       setLayout(baseLayout);
-    }, [baseLayout, chartViewSignature, defaultLegendSettings]);
+    }, [baseLayout, chartViewSignature, defaultLegendSettings, previewing]);
 
     useEffect(() => {
+      if (previewing) return;
       setLegendSettings((previousSettings) =>
         reconcileLegendSettings(previousSettings, defaultLegendSettings),
       );
-    }, [defaultLegendSettings]);
+    }, [defaultLegendSettings, previewing]);
 
     const pointCount = useMemo(
       () => baseSeries.reduce((total, series) => total + series.y.length, 0),
       [baseSeries],
     );
-    const plotLayout = useMemo(
-      () => mergeChartLayout(chartViewChanged ? baseLayout : layout, baseLayout),
-      [baseLayout, chartViewChanged, layout],
-    );
+    const plotLayout = useMemo<ChartLayout>(() => {
+      const value = mergeChartLayout(chartViewChanged ? baseLayout : layout, baseLayout);
+      if (!axisRange)
+        return { ...value, xaxis: { ...value.xaxis, type: "category", autorange: true } };
+      const [from, to] = axisRange;
+      const pad = from === to ? 500 : 0;
+      const span = to - from;
+      const tickformat =
+        span >= 864000000
+          ? "%m/%d/%Y"
+          : span >= 1200000
+            ? "%H:%M\n%m/%d/%Y"
+            : span >= 8000
+              ? "%H:%M:%S\n%m/%d/%Y"
+              : "%H:%M:%S.%L\n%m/%d/%Y";
+      return {
+        ...value,
+        xaxis: {
+          ...value.xaxis,
+          type: "date",
+          autorange: false,
+          nticks: 0,
+          range: [plotStamp(from - pad), plotStamp(to + pad)],
+          tickformat,
+          hoverformat: "%m/%d/%Y %H:%M:%S.%L",
+        },
+      };
+    }, [baseLayout, chartViewChanged, layout, axisRange]);
     const renderMeasurement = useMemo<ChartRenderMeasurement | undefined>(() => {
       if (hasNoData || renderMeasurementToken === undefined) return undefined;
 
@@ -223,15 +253,35 @@ const PerformanceChart = memo(
       [renderMeasurement],
     );
 
-    const handleLegendSettingsChanged = useCallback((nextSettings: LegendSetting[]) => {
-      setLegendSettings((previousSettings) =>
-        hasSameLegendSettings(previousSettings, nextSettings) ? previousSettings : nextSettings,
-      );
-    }, []);
+    const handleLegendSettingsChanged = useCallback(
+      (nextSettings: LegendSetting[]) => {
+        if (previewing) return;
+        setLegendSettings((previousSettings) =>
+          hasSameLegendSettings(previousSettings, nextSettings) ? previousSettings : nextSettings,
+        );
+      },
+      [previewing],
+    );
 
-    const handleRelayout = useCallback((patch: ChartRelayoutPatch) => {
-      setLayout((previousLayout) => applyRelayoutToChartLayout(previousLayout, patch));
-    }, []);
+    const handleRelayout = useCallback(
+      (patch: ChartRelayoutPatch) => {
+        const { xAutorange, xRangeStart, xRangeEnd, ...vertical } = patch;
+        if (xAutorange) onTimeReset();
+        else if (xRangeStart !== undefined && xRangeEnd !== undefined)
+          onTimeZoom(plotTime(xRangeStart), plotTime(xRangeEnd));
+        setLayout((previousLayout) => applyRelayoutToChartLayout(previousLayout, vertical));
+      },
+      [onTimeReset, onTimeZoom],
+    );
+
+    const committedStore = useRef(metricStore);
+    useLayoutEffect(() => {
+      if (previewing || committedStore.current === metricStore) return;
+      committedStore.current = metricStore;
+      setLayout((current) =>
+        current.yaxis?.range ? applyRelayoutToChartLayout(current, { yAutorange: true }) : current,
+      );
+    }, [metricStore, previewing]);
 
     const handlePlotError = useCallback((error: Error) => {
       perfCollector.recordError(error.message);
@@ -246,9 +296,7 @@ const PerformanceChart = memo(
         series={baseSeries}
         legendSettings={chartViewChanged ? defaultLegendSettings : legendSettings}
         layout={plotLayout}
-        {...(renderMeasurementToken === undefined
-          ? {}
-          : { revision: renderMeasurementToken })}
+        {...(renderMeasurementToken === undefined ? {} : { revision: renderMeasurementToken })}
         onAfterPlot={handleAfterPlot}
         onLegendSettingsChanged={handleLegendSettingsChanged}
         onRelayout={handleRelayout}

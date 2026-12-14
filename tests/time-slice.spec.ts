@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "@playwright/test";
+import { REAL_FIXTURE_PATH } from "../scripts/lib/real-data-fingerprint";
 
 const capture = (name: string, host: string, times: string[]) => {
   const header =
@@ -16,8 +17,12 @@ const clockTimes = (day: string, count: number) =>
   Array.from({ length: count }, (_, i) => day + " 09:00:" + String(i * 2).padStart(2, "0"));
 const load = async (page: Page, captures: ReturnType<typeof capture>[]) => {
   await page.goto("/");
+  await expect(page.getByTestId("slice-action")).toHaveCount(0);
+  await expect(page.getByTestId("export-chart")).toBeDisabled();
   await page.getByTestId("file-input").setInputFiles(captures.map((c) => c.file));
   await expect(page.locator("cds-file")).toContainText("Loaded");
+  await expect(page.getByTestId("export-chart")).toBeDisabled();
+  await expect(page.getByTestId("slice-action")).toHaveText("");
   expect(await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.selectMetric("leaf"))).toBe(true);
   await expect(page.locator(".plotly-chart .main-svg").first()).toBeVisible();
 };
@@ -40,7 +45,6 @@ const readPlot = (page: Page) =>
       title: chart._fullLayout.title.text,
     };
   });
-
 test("the chart toolbar keeps zoom, pan and reset without point selection", async ({ page }) => {
   await load(page, [capture("cpu.csv", "host", clockTimes("03/16/2026", 21))]);
   await page.locator(".plotly-chart").hover();
@@ -53,7 +57,30 @@ test("the chart toolbar keeps zoom, pan and reset without point selection", asyn
   ).toHaveCount(0);
 });
 
-test("vertical drags leave the chart unchanged", async ({ page }) => {
+test("a diagonal drag zooms only the time axis on the full-width capture", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("file-input").setInputFiles(REAL_FIXTURE_PATH);
+  await expect(page.locator("cds-file")).toContainText("Loaded");
+  expect(await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.selectMetric("leaf"))).toBe(true);
+  const area = page.locator(".plotly-chart .nsewdrag").first();
+  await expect(area).toBeVisible();
+  await expect.poll(async () => (await readPlot(page)).rows).toBe(100);
+  const box = await area.boundingBox();
+  if (!box) throw new Error("Missing plot");
+  // The 100 samples are evenly spaced, so the middle 10% contains rows 46–55.
+  await page.mouse.move(box.x + box.width * 0.45, box.y + box.height * 0.2);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.8, { steps: 6 });
+  await page.mouse.up();
+  await expect.poll(() => readPlot(page)).toMatchObject({ rows: 10, yFixed: true, yAuto: true });
+  await area.dblclick();
+  await expect.poll(async () => (await readPlot(page)).rows).toBe(100);
+  await expect(page.getByTestId("slice-action")).toHaveAttribute("data-active", "false");
+});
+
+test("vertical drags leave the chart unchanged and the Y axis scales with the time slice", async ({
+  page,
+}) => {
   await load(page, [capture("cpu.csv", "host", clockTimes("03/16/2026", 21))]);
   const area = page.locator(".plotly-chart .nsewdrag").first();
   const box = await area.boundingBox();
@@ -65,4 +92,123 @@ test("vertical drags leave the chart unchanged", async ({ page }) => {
   await page.mouse.move(x, box.y + box.height * 0.8, { steps: 6 });
   await page.mouse.up();
   await expect.poll(() => readPlot(page)).toEqual(before);
+  await expect(page.getByTestId("slice-action")).toHaveAttribute("data-active", "false");
+
+  // The values increase from 0 to 20. The first half only needs a scale up to 10.
+  await page.getByTestId("slice-action").click();
+  await page.getByTestId("end-time").fill("09:00:20");
+  await page.getByTestId("slice-apply").click();
+  await expect.poll(() => readPlot(page)).toMatchObject({ rows: 11, yFixed: true, yAuto: true });
+  expect((await readPlot(page)).yRange[1]).toBeLessThan(before.yRange[1]!);
+});
+
+test("slider previews preserve chart size, Cancel restores the view and Apply keeps the selected rows", async ({
+  page,
+}) => {
+  const input = capture("cpu.csv", "host", clockTimes("03/16/2026", 21));
+  await load(page, [input]);
+  const plot = page.locator(".plotly-chart");
+  const before = await readPlot(page);
+  const size = await plot.boundingBox();
+  const clock = page.getByTestId("slice-action");
+  const dialog = page.getByTestId("slice-dialog");
+  await clock.click();
+  await expect(page.getByTestId("share-time")).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  const rail = page.locator(".ts-rail");
+  await rail.hover();
+  const box = await rail.boundingBox();
+  if (!box) throw new Error("Missing slider");
+  const y = box.y + box.height / 2;
+  await page.mouse.move(box.x - 7, y);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width / 4 - 7, y, { steps: 5 });
+  await expect(dialog).toHaveAttribute("data-adjusting", "true");
+  await expect.poll(async () => (await readPlot(page)).rows).toBe(16);
+  await page.mouse.move(box.x + box.width / 2 - 7, y, { steps: 5 });
+  await expect.poll(async () => (await readPlot(page)).rows).toBe(11);
+  expect(await plot.boundingBox()).toEqual(size);
+  await page.mouse.up();
+  await expect(dialog).toHaveAttribute("data-adjusting", "false");
+  await page.getByTestId("slice-cancel").click();
+  await expect.poll(() => readPlot(page)).toEqual(before);
+  await expect(clock).toBeFocused();
+  await clock.click();
+  const start = page.getByTestId("start-time");
+  await start.fill("09:00:59");
+  await start.press("Enter");
+  await expect(page.locator("#ts-error")).toBeVisible();
+  await start.fill("09:00:05");
+  await page.getByTestId("end-time").fill("09:00:12");
+  await expect(page.locator(".ts-count")).toHaveText("4 of 21 rows");
+  await page.getByTestId("slice-apply").click();
+  await expect.poll(async () => (await readPlot(page)).rows).toBe(4);
+  await expect(clock).toHaveAttribute("data-active", "true");
+  await clock.click();
+  await page.getByRole("slider", { name: "Start of range" }).press("ArrowRight");
+  await expect(start).toHaveValue("09:00:06");
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "remove file" }).click();
+  await expect(clock).toHaveCount(0);
+});
+
+test("midnight: a shared axis uses each capture's own samples, even for duplicate filenames", async ({
+  page,
+}) => {
+  const a = capture("host.csv", "host-a", [
+    "03/16/2026 23:59:50",
+    "03/16/2026 23:59:55",
+    "03/17/2026 00:00:00",
+    "03/17/2026 00:00:05",
+  ]);
+  const b = capture("host.csv", "host-b", [
+    "03/16/2026 23:59:56",
+    "03/17/2026 00:00:06",
+    "03/17/2026 00:00:16",
+  ]);
+  await load(page, [a, b]);
+  const clock = page.getByTestId("slice-action");
+  await clock.click();
+  await expect(page.getByTestId("share-time")).not.toBeChecked();
+  await page.getByTestId("start-time").fill("03/16/2026 23:59:54");
+  await page.getByTestId("end-time").fill("03/17/2026 00:00:07");
+  await page.getByTestId("share-time").check();
+  await expect(page.locator(".ts-count")).toHaveText("3 of 4 rows");
+  await page.getByTestId("slice-apply").click();
+  const range = ["2026-03-16 23:59:54.000", "2026-03-17 00:00:07.000"];
+  await expect.poll(() => readPlot(page)).toMatchObject({ range, rows: 3 });
+  await clock.click();
+  await page.getByTestId("slice-file").selectOption({ index: 1 });
+  await expect(page.locator(".ts-count")).toHaveText("2 of 3 rows");
+  await page.getByTestId("slice-apply").click();
+  await expect.poll(() => readPlot(page)).toMatchObject({ range, rows: 2 });
+});
+
+test("independent captures remember their ranges after switching off shared time", async ({
+  page,
+}) => {
+  const first = capture("first.csv", "host", clockTimes("03/16/2026", 10));
+  const last = capture("last.csv", "host", clockTimes("03/19/2026", 10));
+  await load(page, [first, last]);
+  const clock = page.getByTestId("slice-action");
+  const file = page.getByTestId("slice-file");
+  const share = page.getByTestId("share-time");
+  const start = page.getByTestId("start-time");
+  await clock.click();
+  await start.fill("09:00:06");
+  await file.selectOption({ index: 1 });
+  await expect(start).toHaveValue("09:00:00");
+  await start.fill("09:00:14");
+  await share.check();
+  await file.selectOption({ index: 0 });
+  await page.getByTestId("slice-apply").click();
+  await expect(page.locator(".ts-empty")).toContainText("No samples");
+  await clock.click();
+  await share.uncheck();
+  await expect(start).toHaveValue("09:00:06");
+  await file.selectOption({ index: 1 });
+  await expect(start).toHaveValue("09:00:14");
+  await page.getByTestId("slice-apply").click();
+  await expect.poll(async () => (await readPlot(page)).rows).toBe(3);
 });

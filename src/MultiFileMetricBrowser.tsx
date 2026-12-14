@@ -35,6 +35,7 @@ type Props = {
 };
 
 export interface MultiFileMetricBrowserHandle {
+  expandTo(datasetId: DatasetId, path: string): void;
   expandAll(): boolean;
   rowCount(): number;
 }
@@ -157,6 +158,15 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
   useImperativeHandle(
     ref,
     () => ({
+      expandTo(datasetId: DatasetId, path: string) {
+        const parts = path.split(" > ");
+        setExpandedNodes((previous) => {
+          const open = new Set(previous);
+          for (let i = 0; i < parts.length; i++)
+            open.add(datasetTreeRowKey(datasetId, parts.slice(0, i).join(" > ")));
+          return open;
+        });
+      },
       expandAll() {
         if (!datasets || datasets.length === 0) return false;
         const expandedNodeIds = new Set<string>();
