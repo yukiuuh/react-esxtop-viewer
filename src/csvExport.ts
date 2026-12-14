@@ -69,6 +69,7 @@ export function exportItems(
   shared: Interval | null,
 ): ExportItem[] {
   const names = new Set<string>();
+  const nextCopy = new Map<string, number>();
   return datasets.map((dataset) => {
     const { id, fileName, selectionOrdinal } = dataset.source;
     const safe =
@@ -76,8 +77,16 @@ export function exportItems(
         .replace(/[\\/\p{Cc}:*?"<>|]/gu, "_")
         .replace(/\.csv$/i, "")
         .trim() || "capture";
+    const key = safe.toLowerCase();
     let name = safe + ".csv";
-    for (let copy = 2; names.has(name.toLowerCase()); copy++) name = safe + " (" + copy + ").csv";
+    if (names.has(name.toLowerCase())) {
+      // Resume after the last duplicate, skipping any suffix already in an input name.
+      let copy = nextCopy.get(key) ?? 2;
+      do {
+        name = safe + " (" + copy++ + ").csv";
+      } while (names.has(name.toLowerCase()));
+      nextCopy.set(key, copy);
+    }
     names.add(name.toLowerCase());
     const file = input[selectionOrdinal];
     const times = clocks.get(dataset);

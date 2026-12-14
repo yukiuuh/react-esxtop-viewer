@@ -69,6 +69,28 @@ describe("original CSV bytes", () => {
     );
     expect(exportName(items, false)).toBe("esxtop_files.zip");
   });
+  test("allocates unique export names across case variants and existing numbered files", () => {
+    const files = [
+      "Host.csv",
+      "host (2).csv",
+      "HOST.CSV",
+      "HOST (4).csv",
+      "Host.csv",
+      "host (2).csv",
+    ].map((name) => new File(["time\n"], name));
+    const data = files.map((file, i) => capture(file, i, A));
+    const names = exportItems(data, files, timeline(data).clocks, new Map(), null).map(
+      (item) => item.name,
+    );
+    expect(names).toEqual([
+      "Host.csv",
+      "host (2).csv",
+      "HOST (3).csv",
+      "HOST (4).csv",
+      "Host (5).csv",
+      "host (2) (2).csv",
+    ]);
+  });
   test("disjoint ranges stay independent and empty captures cannot be exported", () => {
     const ranges = new Map<string, Interval>([
       [datasets[0]!.source.id, [parseStamp(A[0]!), parseStamp(A[1]!)]],
