@@ -17,6 +17,7 @@ import {
   METRIC_SCHEMA_LAYOUT,
   METRIC_SCHEMA_TRANSFER_LAYOUT,
   ParseWorkerError,
+  workerErrorCodes,
   type HeaderSha256,
   type KnownMetricSchema,
   type ParseRequestId,
@@ -500,12 +501,12 @@ const buildTransferredMetricColumnStore = (result: ParsedMetricTransfer): Metric
   }
 };
 
+export const isCsvFile = (file: File) => file.name.toLowerCase().endsWith(".csv");
+
 export const esxtopParser: FileParser = {
   format: "esxtop",
 
-  canParse(file) {
-    return file.name.toLowerCase().endsWith(".csv");
-  },
+  canParse: isCsvFile,
 
   async parse(file, options): Promise<ParsedMetricData> {
     const { onMeasure, onProgress, sessionId, signal } = options;
@@ -584,7 +585,7 @@ export const esxtopParser: FileParser = {
         idleTimer = setTimeout(
           () =>
             rejectWithWorkerError({
-              code: "worker-failed",
+              code: "timeout",
               message: "CSV import stopped responding",
               fileName: file.name,
             }),
@@ -676,8 +677,9 @@ export const esxtopParser: FileParser = {
               if (
                 typeof error !== "object" ||
                 error === null ||
-                !["empty-file", "read-failed", "aborted", "worker-failed"].includes(error.code) ||
+                !workerErrorCodes.includes(error.code) ||
                 typeof error.message !== "string" ||
+                (error.workerStack !== undefined && typeof error.workerStack !== "string") ||
                 typeof error.fileName !== "string" ||
                 error.fileName !== file.name
               ) {
