@@ -112,7 +112,8 @@
   box-shadow: inset 0 -1px #b82712;
   background: #fff1ee;
 }
-.ts-switch {
+.ts-switch,
+.xf-table label {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -122,11 +123,13 @@
 .ts-switch {
   min-height: 32px;
 }
-.ts-switch {
+.ts-switch,
+.xf-table label {
   cursor: pointer;
   color: #173545;
 }
-.ts-switch input {
+.ts-switch input,
+.xf-table input {
   accent-color: #0079ad;
   inline-size: 16px;
   block-size: 16px;
@@ -134,14 +137,16 @@
   cursor: pointer;
   flex-shrink: 0;
 }
-.ts-switch input:disabled {
+.ts-switch input:disabled,
+.xf-table input:disabled {
   cursor: default;
 }
 .ts-switch:has(:disabled) {
   color: var(--ts-muted);
 }
 
-.ts-switch input:focus-visible {
+.ts-switch input:focus-visible,
+.xf-table input:focus-visible {
   outline: 2px solid #0079ad;
   outline-offset: 3px;
 }
@@ -287,6 +292,13 @@
   min-width: 0;
   font-size: 13px;
 }
+.ts-actions {
+  flex-wrap: wrap;
+}
+.ts-actions cds-button {
+  white-space: nowrap;
+}
+
 .ts-empty {
   display: flex;
   align-items: center;
@@ -305,6 +317,96 @@
   max-width: 100%;
   min-width: 0;
 }
+.xf-summary {
+  font-size: 14px;
+  color: #294553;
+  margin-bottom: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.xf-content {
+  width: 100%;
+  align-self: stretch;
+  max-width: 100%;
+  min-width: 0;
+}
+.xf-table {
+  width: 100%;
+  max-height: 46vh;
+  overflow: auto;
+  border: 1px solid #cad6dc;
+  border-radius: 3px;
+}
+.xf-table table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+  font-size: 14px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+  color: #183441;
+  text-align: left;
+}
+.xf-table th,
+.xf-table td {
+  padding: 10px 14px;
+  text-align: left;
+  border-bottom: 1px solid #d5dfe3;
+  white-space: nowrap;
+}
+.xf-table td:first-child {
+  width: 38%;
+  white-space: normal;
+  min-width: 144px;
+}
+.xf-table tr:last-child td {
+  border-bottom: 0;
+}
+.xf-table th {
+  position: sticky;
+  top: 0;
+  background: #f4f7f8;
+  font-size: 13px;
+  font-weight: 600;
+}
+.xf-table label {
+  font-size: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  gap: 12px;
+}
+.xf-table th:last-child,
+.xf-table td:last-child {
+  text-align: right;
+}
+.xf-table tr[data-checked="true"] {
+  background: #e3f5fc;
+}
+.xf-table tr[data-disabled="true"] {
+  background: #fafbfb;
+  color: #5c707c;
+}
+.xf-table tr[data-disabled="true"] label {
+  cursor: default;
+  color: inherit;
+}
+.xf-date {
+  display: block;
+  font-size: 12px;
+  color: #526b77;
+}
+.xf-note {
+  margin: 14px 0 0;
+  font-size: 13px;
+  color: #526b77;
+}
+.xf-table label span {
+  min-width: 0;
+  max-width: 200px;
+}
+.xf-note:empty {
+  display: none;
+}
+
 @media (pointer: coarse) {
   .ts-rail input[type="range"] {
     --knob: 21px;
@@ -317,6 +419,29 @@
     margin-block-start: 18px;
   }
 }
+@media (max-width: 768px) {
+  .xf-table th,
+  .xf-table td {
+    padding: 8px;
+  }
+  .xf-table table {
+    font-size: 13px;
+  }
+}
+@media (max-width: 600px) {
+  .ts-actions > div:first-child {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .ts-actions cds-file {
+    max-width: 100%;
+    --control-width: 100%;
+  }
+  .ts-actions[cds-layout] {
+    column-gap: 8px;
+  }
+}
+
 @media (max-width: 576px) {
   .ts-content {
     gap: 24px;
@@ -335,6 +460,26 @@
     margin-top: 10px;
   }
 }
+@media (max-width: 520px) {
+  .xf-table th,
+  .xf-table td {
+    padding-inline: 6px;
+  }
+  .xf-table td:first-child {
+    min-width: 98px;
+  }
+  .xf-table label {
+    gap: 6px;
+  }
+  .xf-table th,
+  .xf-date {
+    font-size: 11px;
+  }
+  .xf-table td {
+    font-size: 12px;
+  }
+}
+
 /* Let the plot show through while the slider and its values remain opaque. */
 @property --ts-shade {
   syntax: "<number>";
