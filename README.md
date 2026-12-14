@@ -6,7 +6,7 @@ Chart VMware ESXi performance counters from `esxtop` batch captures. Files stay 
 
 1. Select **Manage files** and choose one or more `esxtop` CSVs. Quoted and unquoted fields both work.
 2. Expand a file and select a metric or group.
-3. Select **Export PNG** to save the chart with its current time range.
+3. Click the camera icon (**Export PNG**) in the chart toolbar to save the current view.
 
 Reopen **Manage files** to add captures, review errors or remove files. Its checkboxes only select files for removal.
 

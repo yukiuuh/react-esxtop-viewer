@@ -276,6 +276,7 @@ export default function ExportCsv({ model }: { model: TimeSlices }) {
       )}
       <CdsButton
         data-testid="export-csv"
+        cds-layout="align:right"
         size="sm"
         disabled={!model.canSave}
         onClick={() => {

@@ -284,10 +284,6 @@ const App: React.FC = () => {
     setSliceOpen(false);
     document.getElementById("slice-action")?.focus();
   };
-  const handleExportToImage = useCallback(() => {
-    void performanceChartRef.current?.exportToImage();
-  }, []);
-
   const handleMetricViewRendered = useCallback(
     (stats: { token: number; seriesCount: number; pointCount: number }) => {
       metricViewPerfRef.current.completeMeasurement(stats);
@@ -364,16 +360,6 @@ const App: React.FC = () => {
           <div cds-layout="align:shrink m:sm">
             <div className="ts-actions" cds-layout="horizontal gap:md align:vertical-center">
               <ManageFiles manager={manager} />
-              <CdsButton
-                data-testid="export-chart"
-                cds-layout="align:right"
-                action="outline"
-                size="sm"
-                disabled={!selectedNode || !time.count}
-                onClick={handleExportToImage}
-              >
-                EXPORT PNG
-              </CdsButton>
               <ExportCsv model={time} />
             </div>
           </div>
