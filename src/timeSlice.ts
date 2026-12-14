@@ -51,17 +51,27 @@ export const day = (t: number) => {
 export const stamp = (t: number, withDate: boolean, fraction: boolean) =>
   (withDate ? day(t) + " " : "") + new Date(t).toISOString().slice(11, fraction ? 23 : 19);
 
+// Adding a capture must not reparse all existing timestamps or rebuild the current plot.
+const cachedClocks = new WeakMap<MetricColumnStore, number[] | null>();
+function readClock(store: MetricColumnStore) {
+  const cached = cachedClocks.get(store);
+  if (cached !== undefined) return cached;
+  const values = Array.from(store.getColumn(0) ?? [], (v) => parseStamp(String(v)));
+  const clock =
+    values.length && values.every((v, i) => Number.isFinite(v) && (i === 0 || v >= values[i - 1]!))
+      ? values
+      : null;
+  cachedClocks.set(store, clock);
+  return clock;
+}
+
 export function timeline(datasets: Dataset[]) {
   const clocks = new Map<Dataset, number[]>();
   const all = new Set<number>();
   let fractional = false;
   for (const dataset of datasets) {
-    const values = Array.from(dataset.metricStore.getColumn(0) ?? [], (v) => parseStamp(String(v)));
-    if (
-      !values.length ||
-      values.some((v, i) => !Number.isFinite(v) || (i > 0 && v < values[i - 1]!))
-    )
-      continue;
+    const values = readClock(dataset.metricStore);
+    if (!values) continue;
     clocks.set(dataset, values);
     for (const v of values) {
       if (datasets.length > 1) all.add(v);
@@ -75,6 +85,33 @@ export function timeline(datasets: Dataset[]) {
     fractional,
     utc: datasets.every((d) => d.metricField[0]?.includes("(UTC)")),
   };
+}
+
+// Retain ranges by file identity, including when the last two files become one.
+export function retainRanges(
+  saved: RangeState,
+  datasets: Dataset[],
+  data: ReturnType<typeof timeline>,
+): RangeState {
+  const ids = new Set(datasets.map((d) => d.source.id));
+  const individual = new Map(Array.from(saved.individual).filter(([id]) => ids.has(id)));
+  let shared = saved.shared;
+  if (shared) {
+    const single = datasets.length === 1 ? datasets[0] : undefined;
+    const points = single ? data.clocks.get(single) : data.points;
+    if (points?.length && shared[1] >= points[0]! && shared[0] <= points[points.length - 1]!) {
+      const range: Interval = [
+        Math.max(shared[0], points[0]!),
+        Math.min(shared[1], points[points.length - 1]!),
+      ];
+      if (single) individual.set(single.source.id, range);
+      if (range[0] !== shared[0] || range[1] !== shared[1]) shared = range;
+    } else shared = null;
+    if (single || data.clocks.size !== datasets.length) shared = null;
+  }
+  return individual.size === saved.individual.size && shared === saved.shared
+    ? saved
+    : { individual, shared };
 }
 
 export function position(values: readonly number[], limit: number, after = false) {

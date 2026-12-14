@@ -131,7 +131,8 @@ export default function TimeSliceDialog({
   initialFile: Dataset;
   onPreview: (value: SlicePreview) => void;
 }) {
-  const [file, setFile] = useState(initialFile);
+  const [fileId, setFileId] = useState(initialFile.source.id);
+  const file = model.datasets.find((d) => d.source.id === fileId) ?? initialFile;
   const [draft, setDraft] = useState(model.windows);
   const [text, setText] = useState<[string, string] | null>(null);
   const [showError, setShowError] = useState(false);
@@ -273,7 +274,7 @@ export default function TimeSliceDialog({
                     const next = model.datasets.find((d) => d.source.id === e.currentTarget.value);
                     if (next && valid()) {
                       stage(pending);
-                      setFile(next);
+                      setFileId(next.source.id);
                     }
                   }}
                 >

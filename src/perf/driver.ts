@@ -33,6 +33,7 @@ export interface PerfDatasetVerification {
 }
 
 export interface PerfDriverApi {
+  clearFiles(): void;
   buildIdentity(): string;
   numericColumn(datasetIndex: number, columnIndex: number): Float64Array | undefined;
   selectMetric(kind: PerfMetricSelectionKind, ordinal?: number): boolean;

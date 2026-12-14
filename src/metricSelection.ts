@@ -26,8 +26,16 @@ export const metricSelectionKey = (selection: MetricSelection): string =>
 export const datasetTreeRowKey = (datasetId: DatasetId, rootPath = ""): string =>
   metricSelectionKeyFromParts(datasetId, rootPath);
 
-export const datasetBrowserResetKey = (datasetIds: readonly DatasetId[]): string =>
-  JSON.stringify(datasetIds);
+export function retainExpandedRows(expanded: Set<string>, ids: ReadonlySet<DatasetId>) {
+  if (!expanded.size) return expanded;
+  const kept = new Set<string>();
+  for (const key of expanded) {
+    const start = key.indexOf(":") + 1;
+    const length = Number(key.slice(0, start - 1));
+    if (ids.has(key.slice(start, start + length))) kept.add(key);
+  }
+  return kept.size === expanded.size ? expanded : kept;
+}
 
 export const resolveMetricSelection = (
   datasets: readonly Dataset[],

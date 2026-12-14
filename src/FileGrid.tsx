@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type MutableRefObject, type ReactNode } from "react";
 import { CdsGrid, CdsGridPlaceholder } from "@cds/react/grid";
 import { CdsSearch } from "@cds/react/search";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -39,10 +39,20 @@ interface Props<T> {
   total: number;
   items: readonly T[];
   columns: ReactNode;
+  position?: MutableRefObject<number>;
+  scrollKey: string;
   children: (item: T) => ReactNode;
 }
 
-export default function FileGrid<T>({ label, total, items, columns, children }: Props<T>) {
+export default function FileGrid<T>({
+  label,
+  total,
+  items,
+  columns,
+  children,
+  position,
+  scrollKey,
+}: Props<T>) {
   const ref = useRef<HTMLElementTagNameMap["cds-grid"]>(null);
   const [viewport, setViewport] = useState<HTMLElement | null>(null);
   const [rowHeight, setRowHeight] = useState(36);
@@ -51,6 +61,7 @@ export default function FileGrid<T>({ label, total, items, columns, children }: 
     getScrollElement: () => viewport,
     estimateSize: () => rowHeight,
     overscan: 8,
+    initialOffset: () => position?.current ?? 0,
   });
   const virtualRows = rows.getVirtualItems();
   const first = virtualRows[0];
@@ -67,9 +78,23 @@ export default function FileGrid<T>({ label, total, items, columns, children }: 
     });
   }, []);
 
+  const previousKey = useRef(scrollKey);
   useLayoutEffect(() => {
-    viewport?.scrollTo(0, 0);
-  }, [viewport, items]);
+    if (previousKey.current !== scrollKey) {
+      previousKey.current = scrollKey;
+      if (position) position.current = 0;
+      viewport?.scrollTo(0, 0);
+    }
+  }, [viewport, scrollKey, position]);
+
+  useLayoutEffect(() => {
+    if (!viewport || !position) return;
+    const record = () => {
+      position.current = viewport.scrollTop;
+    };
+    viewport.addEventListener("scroll", record);
+    return () => viewport.removeEventListener("scroll", record);
+  }, [viewport, position]);
 
   useLayoutEffect(() => {
     const grid = ref.current;

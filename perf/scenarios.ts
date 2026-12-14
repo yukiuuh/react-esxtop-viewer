@@ -332,7 +332,7 @@ const loadFiles = async (page: Page, filePaths: readonly string[]): Promise<numb
 };
 
 const clearFiles = async (page: Page): Promise<void> => {
-  await page.getByTestId("file-input").setInputFiles([]);
+  await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.clearFiles());
   await waitForDatasets(page, []);
 };
 
@@ -689,7 +689,7 @@ const R5: PerfScenarioDefinition = {
 
 const R6: PerfScenarioDefinition = {
   id: "R6",
-  name: "replace an in-flight load session",
+  name: "clear an in-flight load and open another capture",
   run: (browser, baseURL, fixturePath, measurement) =>
     withTemporaryCsvFiles(fixturePath, 1, (copies) =>
       runWithPage(browser, baseURL, async (page) => {
@@ -703,6 +703,7 @@ const R6: PerfScenarioDefinition = {
           undefined,
           { timeout: SCENARIO_TIMEOUT_MS },
         );
+        await clearFiles(page);
         await page.getByTestId("file-input").setInputFiles(replacement);
         await page.waitForFunction(
           () => {
