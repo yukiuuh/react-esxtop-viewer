@@ -1,3 +1,4 @@
+import { CdsAlert, CdsAlertGroup } from "@cds/react/alert";
 import {
   forwardRef,
   memo,
@@ -93,8 +94,12 @@ const PerformanceChart = memo(
       chartStartedAtMs.current = performance.now();
     }
 
+    const [exportFailed, setExportFailed] = useState(false);
+    useEffect(() => setExportFailed(false), [datasetId, node]);
+
     const exportToImage = useCallback(async () => {
       if (hasNoData) return;
+      setExportFailed(false);
       const exportStartedAtMs = performance.now();
       try {
         await exportChartImage({
@@ -133,6 +138,7 @@ const PerformanceChart = memo(
       } catch (error) {
         const message = error instanceof Error ? error.message : "Chart export failed";
         perfCollector.recordError(message);
+        setExportFailed(true);
         console.error("Chart export failed:", error);
         throw error;
       }
@@ -287,18 +293,30 @@ const PerformanceChart = memo(
     if (hasNoData) return <div className={PLOTLY_CHART_CLASS_NAME}></div>;
 
     return (
-      <PlotlyChart
-        ref={plotlyChartRef}
-        onExportPng={exportToImage}
-        series={baseSeries}
-        legendSettings={chartViewChanged ? defaultLegendSettings : legendSettings}
-        layout={plotLayout}
-        {...(renderMeasurementToken === undefined ? {} : { revision: renderMeasurementToken })}
-        onAfterPlot={handleAfterPlot}
-        onLegendSettingsChanged={handleLegendSettingsChanged}
-        onRelayout={handleRelayout}
-        onError={handlePlotError}
-      />
+      <>
+        <PlotlyChart
+          ref={plotlyChartRef}
+          onExportPng={exportToImage}
+          series={baseSeries}
+          legendSettings={chartViewChanged ? defaultLegendSettings : legendSettings}
+          layout={plotLayout}
+          {...(renderMeasurementToken === undefined ? {} : { revision: renderMeasurementToken })}
+          onAfterPlot={handleAfterPlot}
+          onLegendSettingsChanged={handleLegendSettingsChanged}
+          onRelayout={handleRelayout}
+          onError={handlePlotError}
+        />
+        {exportFailed && (
+          <CdsAlertGroup
+            status="danger"
+            style={{ position: "absolute", inset: "auto 1rem 1rem", zIndex: 1 }}
+          >
+            <CdsAlert role="alert" closable onCloseChange={() => setExportFailed(false)}>
+              Could not save the PNG. Check the destination and try exporting again.
+            </CdsAlert>
+          </CdsAlertGroup>
+        )}
+      </>
     );
   }),
 );

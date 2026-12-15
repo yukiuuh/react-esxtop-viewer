@@ -112,6 +112,12 @@ test("adding files keeps the expanded tree and time slice and continues past fai
   });
   await expect(dlg.locator('[data-name="empty.csv"]')).toContainText("Empty file");
   await expect(dlg.locator('[data-name="bad-header.csv"]')).toContainText("Invalid CSV header");
+  const details = dlg.getByRole("button", { name: "Error details for empty.csv" });
+  await details.press("Enter");
+  await expect(page.locator("cds-signpost")).toContainText("is empty (0 bytes)");
+  await expect(page.locator("cds-signpost span")).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await expect(details).toBeFocused();
   await dlg.getByRole("checkbox", { name: "Select next.csv" }).press("Space");
   await dlg.locator("cds-modal-actions").getByText("Close", { exact: true }).click();
   await expect(leaf).toBeVisible();
@@ -208,6 +214,27 @@ test("a long rejected name is logged in full and never resizes the chart", async
   const row = page.locator('cds-grid-row[data-phase="failed"]');
   await expect(row).toContainText("Unsupported file type");
   await expect(row.locator("span[title]").first()).toHaveAttribute("title", name);
+});
+
+test("a failed PNG export shows a dismissible alert without resizing the chart", async ({
+  page,
+}) => {
+  await load(page, [capture("cpu.csv", "host", clockTimes("03/16/2026", 4))]);
+  const chart = page.locator(".plotly-chart");
+  const size = await chart.boundingBox();
+  await page.evaluate(() => {
+    const original = window.fetch;
+    window.fetch = (input, options) =>
+      typeof input === "string" && input.startsWith("data:image/")
+        ? Promise.reject(new Error("PNG read failed"))
+        : original(input, options);
+  });
+  await camera(page).click();
+  const alert = page.getByRole("alert");
+  await expect(alert).toContainText("Could not save the PNG");
+  expect(await chart.boundingBox()).toEqual(size);
+  await alert.getByRole("button").click();
+  await expect(alert).toHaveCount(0);
 });
 
 test("the chart toolbar keeps zoom, pan and reset without point selection", async ({ page }) => {

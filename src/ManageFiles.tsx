@@ -1,3 +1,4 @@
+import HelpSignpost from "./HelpSignpost";
 import {
   memo,
   useCallback,
@@ -112,6 +113,9 @@ function Status({ row }: { row: AnalysisFile }) {
         />
       )}
       <span cds-text="truncate">{row.status}</span>
+      {row.phase === "failed" && row.message && (
+        <HelpSignpost label={"Error details for " + row.displayName} text={row.message} />
+      )}
     </div>
   );
 }

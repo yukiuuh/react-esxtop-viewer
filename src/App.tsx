@@ -338,7 +338,11 @@ const App: React.FC = () => {
                     onRenderMeasured={handleMetricViewRendered}
                   />
                 ) : (
-                  <div className="ts-empty">
+                  <div
+                    className="ts-empty"
+                    cds-layout="vertical align:center gap:sm p:sm"
+                    cds-text="secondary"
+                  >
                     <span>
                       No samples in this time range for{" "}
                       {plot.file.source.displayName ?? plot.file.source.fileName}.
@@ -353,7 +357,11 @@ const App: React.FC = () => {
                   </div>
                 )
               ) : (focused || plot.previewing) && plot.file ? (
-                <div className="ts-empty">
+                <div
+                  className="ts-empty"
+                  cds-layout="vertical align:center gap:sm p:sm"
+                  cds-text="secondary"
+                >
                   Select a metric in {plot.file.source.displayName ?? plot.file.source.fileName}.
                 </div>
               ) : (

@@ -1,3 +1,4 @@
+import { CdsAlert } from "@cds/react/alert";
 import { memo, useCallback, useId, useMemo, useState } from "react";
 import { CdsButton } from "@cds/react/button";
 import { CdsButtonSort } from "@cds/react/button-sort";
@@ -215,9 +216,9 @@ function CsvFiles({ model, close }: { model: TimeSlices; close: () => void }) {
             )}
           </FileGrid>
           {model.status && (
-            <div role="alert" className="ts-warning">
+            <CdsAlert role="alert" status="danger">
               {model.status}
-            </div>
+            </CdsAlert>
           )}
         </div>
       </CdsModalContent>
@@ -270,9 +271,9 @@ export default function ExportCsv({ model }: { model: TimeSlices }) {
   return (
     <>
       {model.status && !dialog && (
-        <span className="ts-warning" role="alert">
+        <CdsAlert role="alert" status="danger">
           {model.status}
-        </span>
+        </CdsAlert>
       )}
       <CdsButton
         data-testid="export-csv"

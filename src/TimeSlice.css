@@ -3,7 +3,7 @@
   position: relative;
 }
 .header .header-actions #slice-action:focus-visible {
-  outline: 2px solid white;
+  outline: 2px solid currentColor;
   outline-offset: -5px;
 }
 .header .header-actions #slice-action[data-active="true"] {
@@ -14,15 +14,16 @@
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #59d4fb;
+  background: var(--cds-global-color-blue-300);
   position: absolute;
   top: calc(50% - 14px);
   left: calc(50% + 6px);
-  box-shadow: 0 0 0 2px #00364d;
+  box-shadow: 0 0 0 2px var(--clr-header-6-bg-color);
   pointer-events: none;
 }
 .ts-slide {
-  --ts-accent: var(--cds-alias-object-interaction-color);
+  position: relative;
+  --ts-accent: var(--cds-alias-status-info);
   --ts-muted: var(--cds-alias-typography-color-300);
   padding-inline: 18px;
   margin-top: 6px;
@@ -32,7 +33,7 @@
   position: relative;
   block-size: 4px;
   margin-block: 9px;
-  background: #c6d4db;
+  background: var(--cds-alias-object-border-color);
   border-radius: 2px;
 }
 .ts-selected {
@@ -86,7 +87,7 @@
   height: var(--knob);
   border: 2px solid var(--ts-accent);
   border-radius: 50%;
-  background: white;
+  background: var(--cds-alias-object-container-background);
   cursor: ew-resize;
 }
 .ts-rail input::-moz-range-track {
@@ -102,25 +103,25 @@
   height: var(--knob);
   border: 2px solid var(--ts-accent);
   border-radius: 50%;
-  background: white;
+  background: var(--cds-alias-object-container-background);
   cursor: ew-resize;
 }
 .ts-rail input[type="range"]:focus-visible {
   outline: none;
 }
 .ts-rail input:focus-visible::-webkit-slider-thumb {
-  outline: 2px solid #00496e;
+  outline: 2px solid var(--cds-alias-status-info-shade);
   outline-offset: 3px;
 }
 .ts-rail input:focus-visible::-moz-range-thumb {
-  outline: 2px solid #00496e;
+  outline: 2px solid var(--cds-alias-status-info-shade);
   outline-offset: 3px;
 }
 .ts-rail input:hover::-webkit-slider-thumb {
-  background: #d7f2ff;
+  background: var(--cds-alias-object-interaction-background-selected);
 }
 .ts-rail input:hover::-moz-range-thumb {
-  background: #d7f2ff;
+  background: var(--cds-alias-object-interaction-background-selected);
 }
 
 .ts-extent {
@@ -139,35 +140,10 @@
 .ts-extent span:last-child {
   text-align: end;
 }
-.ts-warning {
-  color: #a42316;
-  min-width: 0;
-  font-size: 13px;
-}
-.ts-actions {
-  flex-wrap: wrap;
-}
-.ts-actions cds-button {
-  white-space: nowrap;
-}
-
 .ts-empty {
-  display: flex;
-  align-items: center;
-  gap: 8px;
   height: 100%;
-  justify-content: center;
-  flex-direction: column;
-  color: #425c67;
-  padding-inline: 15px;
   text-align: center;
   overflow-wrap: anywhere;
-}
-.main-container > div[cds-layout],
-.main-container > div[cds-layout] > div[cds-layout] {
-  width: 100%;
-  max-width: 100%;
-  min-width: 0;
 }
 @media (pointer: coarse) {
   .ts-rail input[type="range"] {
@@ -181,12 +157,6 @@
     margin-block-start: 18px;
   }
 }
-@media (max-width: 600px) {
-  .ts-actions[cds-layout] {
-    column-gap: 8px;
-  }
-}
-
 /* Let the plot show through while the slider and its values remain opaque. */
 @property --ts-shade {
   syntax: "<number>";
@@ -215,9 +185,6 @@
   :is(cds-modal-header, cds-modal-actions, .ts-options, .ts-entry, .ts-extent, .ts-summary) {
   opacity: 0;
 }
-.ts-slide {
-  position: relative;
-}
 .ts-slide::before,
 .ts-live-info {
   position: absolute;
@@ -243,7 +210,7 @@
   grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
   font-size: 14px;
   line-height: 1.3;
-  color: #143848;
+  color: var(--cds-alias-typography-color-400);
   text-shadow:
     0 0 3px #fff,
     0 0 3px #fff;
@@ -252,7 +219,7 @@
   text-align: right;
 }
 .ts-live-info strong {
-  color: #006898;
+  color: var(--cds-alias-status-info-shade);
   font-size: 13px;
   font-weight: 600;
 }
