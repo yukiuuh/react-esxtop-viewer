@@ -356,7 +356,7 @@ test("slider previews without resizing the chart, Cancel restores it and Apply e
   const start = page.getByTestId("start-time");
   await start.fill("09:00:59");
   await start.press("Enter");
-  await expect(page.locator("#ts-error")).toBeVisible();
+  await expect(dialog.getByRole("alert")).toBeVisible();
   await start.fill("09:00:05");
   await page.getByTestId("end-time").fill("09:00:12");
   await expect(page.locator(".ts-count")).toHaveText("4 of 21 rows");
@@ -405,7 +405,8 @@ test("midnight: a shared axis uses each capture's own samples, even for duplicat
   await expect(page.getByTestId("share-time")).not.toBeChecked();
   await page.getByTestId("start-time").fill("03/16/2026 23:59:54");
   await page.getByTestId("end-time").fill("03/17/2026 00:00:07");
-  await page.getByTestId("share-time").check();
+  await page.getByText("Use shared range").click();
+  await expect(page.getByTestId("share-time")).toBeChecked();
   await expect(page.locator(".ts-count")).toHaveText("3 of 4 rows");
   await page.getByTestId("slice-apply").click();
   const range = ["2026-03-16 23:59:54.000", "2026-03-17 00:00:07.000"];
@@ -460,7 +461,8 @@ test("independent captures remember their ranges after switching off shared time
   await file.selectOption({ index: 1 });
   await expect(start).toHaveValue("09:00:00");
   await start.fill("09:00:14");
-  await share.check();
+  await page.getByText("Use shared range").click();
+  await expect(share).toBeChecked();
   await file.selectOption({ index: 0 });
   await page.getByTestId("slice-apply").click();
   await expect(page.locator(".ts-empty")).toContainText("No samples");
@@ -469,7 +471,8 @@ test("independent captures remember their ranges after switching off shared time
   await page.getByTestId("csv-all").press("Space");
   expect((await download(page, "csv-confirm")).bytes.equals(last.rows(7, 10))).toBe(true);
   await clock.click();
-  await share.uncheck();
+  await share.press("Space");
+  await expect(share).not.toBeChecked();
   await expect(start).toHaveValue("09:00:06");
   await file.selectOption({ index: 1 });
   await expect(start).toHaveValue("09:00:14");

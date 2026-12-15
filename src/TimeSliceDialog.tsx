@@ -2,6 +2,10 @@ import { useEffect, useLayoutEffect, useState, useRef } from "react";
 import type { Dataset } from "./models/dataset";
 import { ClarityIcons, refreshIcon } from "@cds/core/icon";
 import { CdsIcon } from "@cds/react/icon";
+import { CdsInput } from "@cds/react/input";
+import { CdsSelect } from "@cds/react/select";
+import { CdsCheckbox } from "@cds/react/checkbox";
+import { CdsControlMessage, CdsFormGroup } from "@cds/react/forms";
 import { CdsButton } from "@cds/react/button";
 import {
   clamp,
@@ -192,51 +196,46 @@ export default function TimeSliceDialog({
     close();
   };
   const field = (i: 0 | 1, label: string) => (
-    <label className="ts-field" htmlFor={"ts" + i}>
-      <span>
+    <CdsInput status={showError && invalidField === i ? "error" : "neutral"}>
+      <label htmlFor={"ts" + i}>
         {label}
         {!hasTime ? " row" : zone && " (" + zone + ")"}
-      </span>
-      <span className="ts-value">
-        {date && (
-          <span className="ts-date" aria-hidden="true">
-            {date}
-          </span>
-        )}
-        <input
-          type="text"
-          name={label.toLowerCase()}
-          id={"ts" + i}
-          aria-label={label}
-          required
-          autoComplete="off"
-          spellCheck={false}
-          ref={(el) => {
-            inputs.current[i] = el;
-          }}
-          data-testid={i ? "end-time" : "start-time"}
-          aria-invalid={showError && invalidField === i}
-          aria-describedby={showError && error ? "ts-error" : undefined}
-          value={text?.[i] ?? format(range[i])}
-          onFocus={(event) => event.currentTarget.select()}
-          onChange={(event) => {
-            const values: [string, string] = text
-              ? [...text]
-              : [format(range[0]), format(range[1])];
-            values[i] = event.target.value;
-            setText(values);
-            setShowError(false);
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
-            if (!error && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
-              event.preventDefault();
-              stepPoint(i, event.key === "ArrowUp" ? 1 : -1);
-            }
-          }}
-        />
-      </span>
-    </label>
+      </label>
+      <input
+        type="text"
+        name={label.toLowerCase()}
+        id={"ts" + i}
+        required
+        autoComplete="off"
+        spellCheck={false}
+        ref={(el) => {
+          inputs.current[i] = el;
+        }}
+        data-testid={i ? "end-time" : "start-time"}
+        aria-invalid={showError && invalidField === i}
+        value={text?.[i] ?? format(range[i])}
+        onFocus={(event) => event.currentTarget.select()}
+        onChange={(event) => {
+          const values: [string, string] = text ? [...text] : [format(range[0]), format(range[1])];
+          values[i] = event.target.value;
+          setText(values);
+          setShowError(false);
+        }}
+        onKeyDown={(event) => {
+          if (event.nativeEvent.isComposing) return;
+          if (!error && (event.key === "ArrowUp" || event.key === "ArrowDown")) {
+            event.preventDefault();
+            stepPoint(i, event.key === "ArrowUp" ? 1 : -1);
+          }
+        }}
+      />
+      {date && <CdsControlMessage>{date}</CdsControlMessage>}
+      {showError && invalidField === i && error && (
+        <CdsControlMessage status="error" role="alert">
+          {error}
+        </CdsControlMessage>
+      )}
+    </CdsInput>
   );
   function at(clientX: number) {
     const rect = track.current!.getBoundingClientRect();
@@ -261,11 +260,14 @@ export default function TimeSliceDialog({
         </h2>
       </CdsModalHeader>
       <CdsModalContent>
-        <div className="ts-content">
+        <div cds-layout="vertical gap:lg align:stretch">
           {model.multiple && (
-            <div className="ts-options">
-              <label className="ts-field ts-file">
-                <span>File</span>
+            <div
+              className="ts-options"
+              cds-layout="horizontal gap:lg align:vertical-center wrap:none"
+            >
+              <CdsSelect cds-layout="flex:fill" layout="vertical">
+                <label>File</label>
                 <select
                   data-testid="slice-file"
                   aria-label="Active file"
@@ -284,15 +286,9 @@ export default function TimeSliceDialog({
                     </option>
                   ))}
                 </select>
-              </label>
-              <label
-                className="ts-switch"
-                title={
-                  model.canShare
-                    ? "Use this range for all files. Turn off to restore individual ranges."
-                    : "Every file must have valid timestamps to share a range."
-                }
-              >
+              </CdsSelect>
+              <CdsCheckbox controlWidth="shrink">
+                <label>Use shared range</label>
                 <input
                   type="checkbox"
                   data-testid="share-time"
@@ -300,11 +296,10 @@ export default function TimeSliceDialog({
                   disabled={!model.canShare}
                   onChange={(e) => changeSharing(e.currentTarget.checked)}
                 />
-                Use shared range
-              </label>
-              {!model.canShare && (
-                <span className="ts-unavailable">Some files have unusable timestamps.</span>
-              )}
+                {!model.canShare && (
+                  <CdsControlMessage>Some files have unusable timestamps.</CdsControlMessage>
+                )}
+              </CdsCheckbox>
             </div>
           )}
           <form
@@ -316,14 +311,11 @@ export default function TimeSliceDialog({
             }}
             aria-label="Time range"
           >
-            {field(0, "From")}
-            {field(1, "To")}
+            <CdsFormGroup layout="vertical-inline" controlWidth="stretch">
+              {field(0, "From")}
+              {field(1, "To")}
+            </CdsFormGroup>
             <button type="submit" hidden tabIndex={-1} />
-            {showError && error && (
-              <div className="ts-warning" role="alert" id="ts-error">
-                {error}
-              </div>
-            )}
           </form>
           <div className="ts-slide">
             <div aria-hidden="true" className="ts-live-info">
@@ -377,7 +369,11 @@ export default function TimeSliceDialog({
                   type="range"
                   key={i}
                   aria-label={i ? "End of range" : "Start of range"}
-                  aria-valuetext={format(range[i]!)}
+                  aria-valuetext={
+                    hasTime
+                      ? [date, format(range[i]!), zone].filter(Boolean).join(" ")
+                      : "Row " + format(range[i]!)
+                  }
                   className={i ? "ts-right" : "ts-left"}
                   disabled={span <= 0}
                   min={0}
@@ -411,8 +407,11 @@ export default function TimeSliceDialog({
             </div>
           </div>
 
-          <div className="ts-summary">
-            <div className="ts-count" role="status">
+          <div
+            className="ts-summary"
+            cds-layout="horizontal align:vertical-center align:horizontal-between gap:md"
+          >
+            <div className="ts-count" cds-text="secondary" role="status">
               {error ? (
                 "—"
               ) : (
@@ -422,12 +421,12 @@ export default function TimeSliceDialog({
               )}
             </div>
             <CdsButton
-              id="ts-reset"
+              cds-layout="align:right"
               action="flat"
               size="sm"
               onClick={() => stage(updateRange(draft, key, bounds))}
             >
-              <CdsIcon shape="refresh" size="sm" /> Reset
+              <CdsIcon shape="refresh" size="sm" aria-hidden="true" /> Reset
             </CdsButton>
           </div>
         </div>
