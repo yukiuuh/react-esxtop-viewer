@@ -1,6 +1,10 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
-import { REAL_FIXTURE_PATH } from "../scripts/lib/real-data-fingerprint";
+import { checkCsvZip } from "../scripts/lib/check-csv-zip";
+import {
+  computeRealDataFingerprint,
+  REAL_FIXTURE_PATH,
+} from "../scripts/lib/real-data-fingerprint";
 
 const capture = (name: string, host: string, times: string[]) => {
   const header =
@@ -59,7 +63,8 @@ const download = async (page: Page, action: string) => {
     page.waitForEvent("download"),
     page.getByTestId(action).click(),
   ]);
-  return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
+  const path = await file.path();
+  return { name: file.suggestedFilename(), bytes: await readFile(path), path };
 };
 
 test("adding files keeps the expanded tree and time slice and continues past failures", async ({
@@ -205,9 +210,16 @@ test("the chart toolbar keeps zoom, pan and reset without point selection", asyn
   ).toHaveCount(0);
 });
 
-test("a diagonal drag zooms only time and exports matching rows from the full-width capture", async ({
-  page,
-}) => {
+// The sample has a single header line followed by 100 one-based data rows.
+const fixtureRows = async () => {
+  const raw = await readFile(REAL_FIXTURE_PATH);
+  const starts = [0];
+  for (let i = raw.indexOf(10); i >= 0; i = raw.indexOf(10, i + 1)) starts.push(i + 1);
+  return (first: number, last: number) =>
+    Buffer.concat([raw.subarray(0, starts[1]), raw.subarray(starts[first], starts[last + 1])]);
+};
+
+test("a diagonal drag zooms only time and the exported rows survive reimport", async ({ page }) => {
   await page.goto("/");
   await page.getByTestId("file-input").setInputFiles(REAL_FIXTURE_PATH);
   await expect(page.getByTestId("file-status")).toHaveText("1 loaded");
@@ -224,17 +236,50 @@ test("a diagonal drag zooms only time and exports matching rows from the full-wi
   await page.mouse.up();
   await expect.poll(() => readPlot(page)).toMatchObject({ rows: 10, yFixed: true, yAuto: true });
   const output = await download(page, "export-csv");
-  const raw = await readFile(REAL_FIXTURE_PATH);
-  const starts = [0];
-  for (let i = raw.indexOf(10); i >= 0; i = raw.indexOf(10, i + 1)) starts.push(i + 1);
-  const original = Buffer.concat([
-    raw.subarray(0, starts[1]),
-    raw.subarray(starts[46], starts[56]),
-  ]);
+  const rows = await fixtureRows();
+  const original = rows(46, 55);
   expect(output.bytes.equals(original)).toBe(true);
   await area.dblclick();
   await expect.poll(async () => (await readPlot(page)).rows).toBe(100);
   await expect(page.getByTestId("slice-action")).toHaveAttribute("data-active", "false");
+
+  const expected = await computeRealDataFingerprint(output.path);
+  await page.reload();
+  await page
+    .getByTestId("file-input")
+    .setInputFiles({ name: output.name, mimeType: "text/csv", buffer: output.bytes });
+  await expect(page.getByTestId("file-status")).toHaveText("1 loaded");
+  const parsed = await page.evaluate(
+    (indexes) => window.__ESXTOP_PERF_DRIVER__?.verifyDataset(indexes),
+    expected.columnChecks.map(({ fieldIndex }) => fieldIndex),
+  );
+  expect(parsed).toMatchObject({
+    rowCount: 10,
+    fieldCount: expected.fieldCount,
+    allColumnLengthsMatch: true,
+    treeSha256: expected.treeSha256,
+    fieldListSha256: expected.fieldListSha256,
+    columnChecks: expected.columnChecks,
+  });
+});
+
+test("ZIP keeps independent slices of two full-width captures", async ({ page }) => {
+  await page.goto("/");
+  await page.getByTestId("file-input").setInputFiles([REAL_FIXTURE_PATH, REAL_FIXTURE_PATH]);
+  await expect(page.getByTestId("file-status")).toHaveText("2 loaded");
+  await page.getByTestId("slice-action").click();
+  await page.getByTestId("end-time").fill("05:25:14");
+  await page.getByTestId("slice-file").selectOption({ index: 1 });
+  await page.getByTestId("start-time").fill("05:27:54");
+  await page.getByTestId("slice-apply").click();
+  await page.getByTestId("export-csv").click();
+  await page.getByTestId("csv-all").press("Space");
+  const zip = await download(page, "csv-confirm");
+  const rows = await fixtureRows();
+  checkCsvZip(zip.bytes, {
+    "esxtop_sample.csv": rows(1, 10),
+    "esxtop_sample (2).csv": rows(90, 100),
+  });
 });
 
 test("vertical drags leave the chart unchanged and the Y axis scales with the time slice", async ({
@@ -360,11 +405,7 @@ test("midnight: a shared axis uses each capture's own samples, even for duplicat
   await page.getByTestId("csv-all").press("Space");
   const zip = await download(page, "csv-confirm");
   expect(zip.name).toMatch(/\.zip$/);
-  expect(zip.bytes.readUInt32LE(0)).toBe(0x04034b50);
-  for (const part of [a.rows(1, 4), b.rows(0, 2)]) expect(zip.bytes.includes(part)).toBe(true);
-  expect(zip.bytes.includes("23:59:50")).toBe(false);
-  expect(zip.bytes.includes("00:00:16")).toBe(false);
-  expect(zip.bytes.includes("host (2).csv")).toBe(true);
+  checkCsvZip(zip.bytes, { "host.csv": a.rows(1, 4), "host (2).csv": b.rows(0, 2) });
 
   // Removing the other copy must leave this file's rows and source bytes intact.
   await page.getByTestId("files-action").click();
@@ -422,8 +463,7 @@ test("independent captures remember their ranges after switching off shared time
   await page.getByTestId("export-csv").click();
   await page.getByTestId("csv-all").press("Space");
   const zip = await download(page, "csv-confirm");
-  expect(zip.bytes.includes(first.rows(3, 10))).toBe(true);
-  expect(zip.bytes.includes(last.rows(7, 10))).toBe(true);
+  checkCsvZip(zip.bytes, { "first.csv": first.rows(3, 10), "last.csv": last.rows(7, 10) });
 });
 
 test("CSV filtering and sorting preserve selected files and leave the chart unchanged", async ({
@@ -461,10 +501,7 @@ test("CSV filtering and sorting preserve selected files and leave the chart unch
   await expect(names).toHaveCount(4);
   await expect(dialog.getByTestId("csv-confirm")).toHaveText("Download ZIP");
   const zip = await download(page, "csv-confirm");
-  expect(zip.bytes.includes(a.file.buffer)).toBe(true);
-  expect(zip.bytes.includes(b.file.buffer)).toBe(true);
-  expect(zip.bytes.includes(c.file.buffer)).toBe(false);
-  expect(zip.bytes.includes(other.file.buffer)).toBe(false);
+  checkCsvZip(zip.bytes, { [a.file.name]: a.file.buffer, [b.file.name]: b.file.buffer });
   expect(await readPlot(page)).toEqual(before);
 });
 

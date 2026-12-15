@@ -1,3 +1,7 @@
+import { mkdtemp, open, readFile, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { checkCsvZip } from "../scripts/lib/check-csv-zip";
 import { beforeEach, describe, expect, test, vi } from "vite-plus/test";
 import { buildMetricColumnStore, createDatasetSource, type Dataset } from "./models/dataset";
 import { parseStamp, timeline, type Interval } from "./timeSlice";
@@ -54,6 +58,37 @@ describe("original CSV bytes", () => {
     );
     await expect(csvSlice(file, { first: 1, end: 1 }, 3)).rejects.toThrow("range");
     await expect(csvSlice(file, { first: 1, end: 2 }, 4)).rejects.toThrow("Row count");
+  });
+  test("matches an inclusive row filter across seeded time ranges", async () => {
+    const origin = Date.UTC(2026, 2, 16, 23, 59, 30);
+    const times = Array.from({ length: 100 }, (_, i) => origin + Math.floor(i / 2) * 1500);
+    const stamps = times.map((t) => new Date(t).toISOString());
+    const header = "Timestamp,Usage\r\n";
+    const lines = stamps.map(
+      (stamp, i) => stamp + "," + i + (i === 99 ? "" : i % 2 ? "\n" : "\r\n"),
+    );
+    const file = new File([header, ...lines], "times.csv");
+    const data = [capture(file, 0, stamps)];
+    const { clocks } = timeline(data);
+    let seed = 234;
+    const boundary = () => {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return origin + ((seed % 111) - 5) * 750;
+    };
+    for (let i = 0; i < 1000; i++) {
+      const a = boundary();
+      const b = boundary();
+      const range: Interval = [Math.min(a, b), Math.max(a, b)];
+      const expected = lines.filter((_, j) => times[j]! >= range[0] && times[j]! <= range[1]);
+      const item = exportItems(data, [file], clocks, new Map(), range)[0]!;
+      expect(item.count, range.join("..")).toBe(expected.length);
+      if (!expected.length) {
+        expect(item.reason).toBe("No samples in range");
+        continue;
+      }
+      const bytes = await csvSlice(file, item.slice, item.rows);
+      expect(await bytes.text(), range.join("..")).toBe(header + expected.join(""));
+    }
   });
   test("same-name captures with staggered times use the same interval and their own rows", () => {
     expect(time.points).toHaveLength(7);
@@ -154,28 +189,43 @@ describe("desktop CSV and ZIP saving", () => {
     expect(desktop.write).toHaveBeenCalledWith(new TextEncoder().encode("original"));
     expect(desktop.close).toHaveBeenCalledTimes(1);
   });
-  test("writes every byte after short writes, including a real ZIP", async () => {
-    const chunks: Buffer[] = [];
-    desktop.write.mockImplementation(async (bytes) => {
-      const part = Buffer.from(bytes.subarray(0, 7));
-      chunks.push(part);
-      return part.length;
-    });
-    await downloadSelection(items.slice(1), true);
-    expect(desktop.open).toHaveBeenCalledWith("chosen.csv", {
-      write: true,
-      create: true,
-      truncate: true,
-    });
-    const csv = Buffer.concat(chunks);
-    expect(csv.toString()).toBe("Timestamp,Usage\r\n" + B[0] + ",0\r\n" + B[1] + ",1\r\n");
-    chunks.length = 0;
-    await downloadSelection(items, true);
-    const archive = Buffer.concat(chunks);
-    expect(archive.readUInt32LE(0)).toBe(0x04034b50);
-    expect(archive.includes(csv)).toBe(true);
-    expect(archive.includes("capture (2).csv")).toBe(true);
-    expect(desktop.close).toHaveBeenCalledTimes(2);
+  test("saves complete CSV and ZIP files through short writes to disk", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "esxtop-export-"));
+    try {
+      const csv = join(dir, "chosen.csv");
+      const zip = join(dir, "chosen.zip");
+      await writeFile(csv, Buffer.alloc(1024));
+      desktop.save.mockResolvedValueOnce(csv).mockResolvedValueOnce(zip);
+      const openOutput = async (path: string, options: { truncate: boolean }) => {
+        const handle = await open(path, options.truncate ? "w" : "r+");
+        return {
+          write: async (bytes: Uint8Array) =>
+            (await handle.write(bytes.subarray(0, 7))).bytesWritten,
+          close: async () => {
+            await handle.close();
+            desktop.close();
+          },
+        };
+      };
+      desktop.open.mockImplementationOnce(openOutput).mockImplementationOnce(openOutput);
+      await downloadSelection(items.slice(1), true);
+      expect(desktop.open).toHaveBeenCalledWith(csv, { write: true, create: true, truncate: true });
+      const expected = Buffer.from("Timestamp,Usage\r\n" + B[0] + ",0\r\n" + B[1] + ",1\r\n");
+      expect(await readFile(csv)).toEqual(expected);
+      await downloadSelection(items, true);
+      checkCsvZip(await readFile(zip), {
+        "capture.csv": Buffer.from(
+          "Timestamp,Usage\r\n" +
+            A.slice(1)
+              .map((t, i) => t + "," + (i + 1) + "\r\n")
+              .join(""),
+        ),
+        "capture (2).csv": expected,
+      });
+      expect(desktop.close).toHaveBeenCalledTimes(2);
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
   test("closes the output on a failed write", async () => {
     desktop.write.mockRejectedValueOnce(new Error("Disk full"));
