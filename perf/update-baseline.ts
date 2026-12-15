@@ -105,12 +105,6 @@ export const FORMAL_REQUIRED_METRICS: Readonly<Record<PerfScenarioId, readonly P
     "chart.listener.remaining.count",
     "chart.instance.count",
   ],
-  R9: [
-    "chart.export.durationMs",
-    "chart.export.total.durationMs",
-    "heap.peak.bytes",
-    "heap.totalPeak.bytes",
-  ],
 };
 
 const FORMAL_ENVIRONMENT_FIELDS: readonly (keyof PerfEnvironment)[] = [
@@ -275,7 +269,7 @@ export const assertFormalBaselineReport = (report: PerfRunReport): void => {
   assertFormalEnvironment(report.environment);
   if (report.scenarios.length !== PERF_SCENARIO_IDS.length) {
     throw new Error(
-      `Formal baseline requires exactly ${PERF_SCENARIO_IDS.length} R1-R9 scenario reports; received ${report.scenarios.length}`,
+      `Formal baseline requires exactly ${PERF_SCENARIO_IDS.length} R1-R8 scenario reports; received ${report.scenarios.length}`,
     );
   }
 

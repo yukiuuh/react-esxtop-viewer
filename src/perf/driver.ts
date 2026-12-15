@@ -40,7 +40,6 @@ export interface PerfDriverApi {
   expandMetricTree(): boolean;
   metricRowCount(): number;
   verifyDataset(fieldIndexes: readonly number[]): Promise<PerfDatasetVerification | null>;
-  exportChart(): Promise<void>;
   datasets(): readonly PerfDriverDatasetSummary[];
 }
 

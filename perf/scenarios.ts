@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, open, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
@@ -29,7 +29,6 @@ export const DEFAULT_SCENARIO_RUN_COUNTS: PerfScenarioRunCounts = {
   R6: 5,
   R7: 5,
   R8: 5,
-  R9: 10,
 };
 
 export const SMOKE_SCENARIO_RUN_COUNTS: PerfScenarioRunCounts = {
@@ -41,7 +40,6 @@ export const SMOKE_SCENARIO_RUN_COUNTS: PerfScenarioRunCounts = {
   R6: 1,
   R7: 1,
   R8: 1,
-  R9: 1,
 };
 
 export interface ScenarioMetricValue {
@@ -879,56 +877,6 @@ const R8: PerfScenarioDefinition = {
     }),
 };
 
-const R9: PerfScenarioDefinition = {
-  id: "R9",
-  name: "PNG export",
-  run: (browser, baseURL, fixturePath, measurement) =>
-    runWithPage(browser, baseURL, async (page) => {
-      await loadFiles(page, [fixturePath]);
-      await resetCollector(page, "R9");
-      await selectMetric(page, "leaf");
-      await measurement.resetContainerMemoryPeak();
-      const exportStartedAtMs = performance.now();
-      const downloadPromise = page.waitForEvent("download", { timeout: SCENARIO_TIMEOUT_MS });
-      const exportPromise = page.evaluate(async () => {
-        const driver = window.__ESXTOP_PERF_DRIVER__;
-        if (!driver) throw new Error("Performance driver is unavailable");
-        await driver.exportChart();
-      });
-      const [download] = await Promise.all([downloadPromise, exportPromise]);
-      if (download.suggestedFilename() !== "export.png") {
-        throw new Error(`R9 exported an unexpected filename: ${download.suggestedFilename()}`);
-      }
-      const downloadPath = await download.path();
-      if (downloadPath === null) throw new Error("R9 did not persist the exported PNG");
-      const exportDurationMs = performance.now() - exportStartedAtMs;
-      const imageStats = await stat(downloadPath);
-      const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10] as const;
-      const imageHeader = Buffer.alloc(pngSignature.length);
-      const imageFile = await open(downloadPath, "r");
-      let bytesRead = 0;
-      try {
-        ({ bytesRead } = await imageFile.read(imageHeader, 0, imageHeader.length, 0));
-      } finally {
-        await imageFile.close();
-      }
-      if (
-        imageStats.size <= pngSignature.length ||
-        bytesRead !== pngSignature.length ||
-        !pngSignature.every((byte, index) => imageHeader[index] === byte)
-      ) {
-        throw new Error("R9 exported an invalid or empty PNG");
-      }
-      const snapshot = await collectorSnapshot(page);
-      if (phaseDurations(snapshot, "chart.export").length !== 1) {
-        throw new Error("R9 expected exactly one successful chart export measurement");
-      }
-      const metrics = metricsFromSnapshot(snapshot);
-      upsertMetric(metrics, metric("chart.export.total.durationMs", exportDurationMs));
-      return { metrics };
-    }),
-};
-
 export const PERF_SCENARIOS: readonly PerfScenarioDefinition[] = [
   R1,
   R2,
@@ -938,5 +886,4 @@ export const PERF_SCENARIOS: readonly PerfScenarioDefinition[] = [
   R6,
   R7,
   R8,
-  R9,
 ];

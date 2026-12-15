@@ -27,7 +27,7 @@ import { createMetricSelection, resolveMetricSelection } from "./metricSelection
 import MultiFileMetricBrowser, { MultiFileMetricBrowserHandle } from "./MultiFileMetricBrowser";
 import Settings, { readImportPreferences, type ImportPreferences } from "./Settings";
 import type { Dataset, DatasetId } from "./models/dataset";
-import PerformanceChart, { PerformanceChartHandle } from "./PerformanceChart";
+import PerformanceChart from "./PerformanceChart";
 import { activePerfSessionId, perfCollector, recordPerfDuration } from "./perf/collector";
 import { findPerfMetricNode, verifyParsedDataset } from "./perf/driver";
 import { getDatasetMetricFields } from "./services/fileLoadService";
@@ -42,7 +42,6 @@ const App: React.FC = () => {
   useEffect(() => () => manager.dispose(), [manager]);
   const { files, datasets } = useSyncExternalStore(manager.subscribe, manager.published);
 
-  const performanceChartRef = useRef<PerformanceChartHandle>(null);
   const metricBrowserRef = useRef<MultiFileMetricBrowserHandle>(null);
   const datasetsRef = useRef(datasets);
   datasetsRef.current = datasets;
@@ -184,11 +183,6 @@ const App: React.FC = () => {
         const dataset = datasetsRef.current[0];
         return dataset ? verifyParsedDataset(dataset, fieldIndexes) : null;
       },
-      async exportChart() {
-        const chart = performanceChartRef.current;
-        if (!chart) throw new Error("No chart is available to export");
-        await chart.exportToImage();
-      },
       datasets() {
         return datasetsRef.current.map((dataset) => ({
           id: dataset.source.id,
@@ -329,7 +323,6 @@ const App: React.FC = () => {
                     previewing={plot.previewing}
                     onTimeZoom={time.zoom}
                     onTimeReset={time.reset}
-                    ref={performanceChartRef}
                     datasetId={plot.file.source.id}
                     node={plotNode}
                     metricStore={plot.store}

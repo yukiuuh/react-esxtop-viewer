@@ -4,7 +4,7 @@ import type { LoadSessionId } from "../src/models/loadSession";
 export type { DatasetId } from "../src/models/dataset";
 export type { LoadSessionId } from "../src/models/loadSession";
 
-export const PERF_REPORT_SCHEMA_VERSION = 1 as const;
+export const PERF_REPORT_SCHEMA_VERSION = 2 as const;
 export const PERF_COMPARISON_SCHEMA_VERSION = 1 as const;
 
 export type PerfPhase =
@@ -23,7 +23,6 @@ export type PerfPhase =
   | "tree.flatten"
   | "chart.buildSeries"
   | "chart.afterPlot"
-  | "chart.export"
   | "load.abort"
   | "dataset.clear";
 
@@ -77,7 +76,6 @@ export type PerfHeapCheckpoint =
   | "main.workerResultReceived"
   | "dataset.committed"
   | "chart.afterPlot"
-  | "chart.export"
   | "dataset.cleared"
   | "gc.complete";
 
@@ -174,24 +172,12 @@ export interface PerfCollectorApi {
   snapshot(): PerfCollectorSnapshot;
 }
 
-export type PerfScenarioId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9";
-
-export const PERF_SCENARIO_IDS: readonly PerfScenarioId[] = [
-  "R1",
-  "R2",
-  "R3",
-  "R4",
-  "R5",
-  "R6",
-  "R7",
-  "R8",
-  "R9",
-];
+export const PERF_SCENARIO_IDS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"] as const;
+export type PerfScenarioId = (typeof PERF_SCENARIO_IDS)[number];
 
 export type PerfMetricKey =
   | `${PerfPhase}.durationMs`
   | "load.total.durationMs"
-  | "chart.export.total.durationMs"
   | "load.staleCommit.count"
   | "load.replacementOwnsFinal.count"
   | "heap.peak.bytes"

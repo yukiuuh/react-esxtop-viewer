@@ -72,13 +72,16 @@ To compare two instrumented WASM revisions, copy the first run's `.perf/parser-w
 
 ## Reference benchmarks
 
-Only the [reference environment](../perf/environment.json) can produce comparable R1–R9 baselines. These scenarios cover loading, chart rendering, filtering, cancellation, cleanup and PNG export.
+Use the [reference environment](../perf/environment.json) for formal R1–R8 baselines. These scenarios cover loading, chart rendering, filtering, cancellation and cleanup. Record both revisions with the current harness. The checked-in reports use the previous nine-scenario format.
 
 ```sh
 docker compose -f compose.yaml -f compose.perf.yaml run --rm \
-  -e PERF_REVISION="$(git rev-parse HEAD)" workspace yarn perf:real
+  -e PERF_REVISION="$(git rev-parse HEAD)" workspace yarn perf:real --output .perf/before.json
+# Switch to the candidate revision and rebuild the workspace image if needed.
+docker compose -f compose.yaml -f compose.perf.yaml run --rm \
+  -e PERF_REVISION="$(git rev-parse HEAD)" workspace yarn perf:real --output .perf/after.json
 docker compose run --rm workspace yarn perf:compare \
-  --base perf/baselines/previous.json --current .perf/after.json
+  --base .perf/before.json --current .perf/after.json
 ```
 
-The checked-in reports were recorded with Node 24.4.1. Before comparing runs on Node 24.24.0, record a new baseline on the reference machine and pass its path to `--base`. Preserve the original measurements. Keep local reports in `.perf/` and CI results in workflow artifacts.
+Keep local reports in `.perf/` and CI results in workflow artifacts.

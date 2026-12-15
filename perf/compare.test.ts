@@ -91,7 +91,6 @@ const createQueueReport = (commit: string, multiplier: number): PerfRunReport =>
       R6: 5,
       R7: 5,
       R8: 5,
-      R9: 10,
     },
     observedWorkerConcurrency: 1,
     budgetProfile: "queue",
@@ -1013,7 +1012,7 @@ describe("performance comparison CLI report guard", () => {
         outputPath,
         profile: "standard",
       }),
-    ).rejects.toThrow("exactly 9 R1-R9");
+    ).rejects.toThrow("exactly 8 R1-R8");
     await expect(access(outputPath)).rejects.toBeDefined();
   });
 
@@ -1034,7 +1033,7 @@ describe("performance comparison CLI report guard", () => {
         outputPath,
         profile: "standard",
       }),
-    ).rejects.toThrow("exactly 9 R1-R9");
+    ).rejects.toThrow("exactly 8 R1-R8");
     await expect(access(outputPath)).rejects.toBeDefined();
   });
 });

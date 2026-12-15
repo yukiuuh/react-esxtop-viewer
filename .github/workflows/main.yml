@@ -165,7 +165,7 @@ jobs:
               await writeFile(path, `${JSON.stringify(monitoring, null, 2)}\n`, "utf8");
             '
 
-      - name: Run R1-R9 performance monitoring
+      - name: Run R1-R8 performance monitoring
         id: performance
         if: ${{ always() && steps.docker_image.outcome == 'success' && steps.perf_environment.outcome == 'success' }}
         shell: bash

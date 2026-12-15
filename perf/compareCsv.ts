@@ -1,4 +1,4 @@
-// Local browser measurements, separate from the hardware-specific R1–R9 baselines.
+// Local browser measurements, separate from the hardware-specific R1–R8 baselines.
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { open, readFile, stat, writeFile } from "node:fs/promises";
