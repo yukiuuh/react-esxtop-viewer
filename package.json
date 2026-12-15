@@ -26,7 +26,7 @@
     "@cds/core": "6.16.1",
     "@cds/react": "6.16.1",
     "@clr/ui": "^15.14.8",
-    "@tanstack/react-virtual": "^3.13.22",
+    "@tanstack/react-virtual": "^3.14.32",
     "@tauri-apps/api": "2.13.0",
     "@tauri-apps/plugin-dialog": "2.9.0",
     "@tauri-apps/plugin-fs": "2.8.0",
