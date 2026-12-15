@@ -123,8 +123,15 @@ export function useTimeSlices(datasets: Dataset[], target: Dataset | undefined, 
   useEffect(() => {
     setStatus("");
   }, [source, points]);
+  // Export covers all loaded files, even when the active chart is at full range.
+  const defaults = useMemo(
+    () => items.filter((item) => !item.reason && (shared || item.count < item.rows)),
+    [items, shared],
+  );
+  const canSave =
+    !busy && defaults.length > 0 && (!shared || items.some((item) => item.count < item.rows));
   const save = async (files: ExportItem[]) => {
-    if (!files.length || busy) return false;
+    if (!files.length || !canSave) return false;
     setBusy(true);
     setStatus("");
     try {
@@ -156,7 +163,8 @@ export function useTimeSlices(datasets: Dataset[], target: Dataset | undefined, 
     busy,
     save,
     status,
-    canSave: items.some((item) => !item.reason) && !busy,
+    canSave,
+    defaults,
     multiple: datasets.length > 1,
   };
 }

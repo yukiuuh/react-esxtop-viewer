@@ -1,3 +1,4 @@
+import HelpSignpost from "./HelpSignpost";
 import { CdsAlert } from "@cds/react/alert";
 import { memo, useCallback, useId, useMemo, useState } from "react";
 import { CdsButton } from "@cds/react/button";
@@ -77,9 +78,7 @@ const CsvFileRow = memo(function CsvFileRow({
 });
 
 function CsvFiles({ model, close }: { model: TimeSlices; close: () => void }) {
-  const [chosen, setChosen] = useState(
-    () => new Set(model.active && !model.active.reason ? [model.active.id] : []),
-  );
+  const [chosen, setChosen] = useState(() => new Set(model.defaults.map((item) => item.id)));
   const [query, setQuery] = useState("");
   const [sort, setSort] = useState<Sort | null>(null);
   const pending = model.busy;
@@ -266,8 +265,21 @@ function CsvFiles({ model, close }: { model: TimeSlices; close: () => void }) {
   );
 }
 
+function exportHint(model: TimeSlices) {
+  if (!model.items.length) return "Load a CSV file to get started.";
+  if (model.busy) return "Preparing the export.";
+  if (!model.canSave && model.items.some((item) => item.rows > 0 && item.count === 0))
+    return "No samples in the selected range.";
+  if (!model.canSave) return "Apply a time slice or zoom in on the chart to export CSV.";
+  if (model.shared) return "Export CSV using the shared time range.";
+  if (model.multiple) return "Export CSV using each file’s selected range.";
+  return "Export CSV using the selected range.";
+}
+
 export default function ExportCsv({ model }: { model: TimeSlices }) {
   const [dialog, setDialog] = useState(false);
+  const hintId = useId();
+  const hint = exportHint(model);
   return (
     <>
       {model.status && !dialog && (
@@ -275,18 +287,26 @@ export default function ExportCsv({ model }: { model: TimeSlices }) {
           {model.status}
         </CdsAlert>
       )}
-      <CdsButton
-        data-testid="export-csv"
-        cds-layout="align:right"
-        size="sm"
-        disabled={!model.canSave}
-        onClick={() => {
-          if (model.multiple) setDialog(true);
-          else if (model.active) void model.save([model.active]);
-        }}
-      >
-        {model.busy ? "Preparing…" : "Export CSV"}
-      </CdsButton>
+      <div cds-layout="horizontal gap:xs align:right align:vertical-center wrap:none">
+        <CdsButton
+          data-testid="export-csv"
+          aria-describedby={hintId}
+          action="outline"
+          size="sm"
+          disabled={!model.canSave}
+          onClick={() => {
+            if (!model.canSave) return;
+            if (model.multiple) setDialog(true);
+            else if (model.active) void model.save([model.active]);
+          }}
+        >
+          {model.busy ? "Preparing…" : "Export CSV"}
+        </CdsButton>
+        <span hidden id={hintId}>
+          {hint}
+        </span>
+        <HelpSignpost label="About CSV export" text={hint} />
+      </div>
       {dialog && model.multiple && <CsvFiles model={model} close={() => setDialog(false)} />}
     </>
   );

@@ -24,7 +24,7 @@ Each file has its own range by default. Enable **Use shared range** to compare f
 
 ## Export CSV
 
-**Export CSV** saves the rows in each file's time range, preserving the original header and all columns. Select multiple files to download a ZIP with one CSV per file.
+Narrow the range of at least one file to enable **Export CSV**. The dialog preselects sliced files, or all files with samples in a shared range. Each CSV keeps its original header and all columns. Select multiple files to download a ZIP with one CSV per file.
 
 ## CSV settings
 

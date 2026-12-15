@@ -32,7 +32,7 @@ const load = async (page: Page, captures: ReturnType<typeof capture>[]) => {
   await expect(camera(page)).toHaveCount(0);
   await page.getByTestId("file-input").setInputFiles(captures.map((c) => c.file));
   await expect(page.getByTestId("file-status")).toHaveText(captures.length + " loaded");
-  await expect(csv).toBeEnabled();
+  await expect(csv).toBeDisabled();
   await expect(camera(page)).toHaveCount(0);
   await expect(page.locator(".ts-actions")).not.toContainText(".csv");
   await expect(page.getByTestId("slice-action")).toHaveText("");
@@ -141,7 +141,7 @@ test("adding files keeps the expanded tree and time slice and continues past fai
   await expect(page.getByTestId("metric-row")).toHaveText("next.csv");
   await expect(page.getByTestId("slice-action")).toHaveAttribute("data-active", "false");
   await expect(camera(page)).toHaveCount(0);
-  expect((await download(page, "export-csv")).bytes.equals(next.file.buffer)).toBe(true);
+  await expect(page.getByTestId("export-csv")).toBeDisabled();
 });
 
 test("a bad first import reports its header and can be removed with the other failures", async ({
@@ -285,6 +285,7 @@ test("a diagonal drag zooms only time and the exported rows survive reimport", a
   await expect.poll(async () => (await readPlot(page)).rows).toBe(100);
   await expect(page.getByTestId("slice-action")).toHaveAttribute("data-active", "false");
 
+  await expect(page.getByTestId("export-csv")).toBeDisabled();
   const expected = await computeRealDataFingerprint(output.path);
   await page.reload();
   await page
@@ -315,7 +316,7 @@ test("ZIP keeps independent slices of two full-width captures", async ({ page })
   await page.getByTestId("start-time").fill("05:27:54");
   await page.getByTestId("slice-apply").click();
   await page.getByTestId("export-csv").click();
-  await page.getByTestId("csv-all").press("Space");
+  await expect(page.getByTestId("csv-all")).toBeChecked();
   const zip = await download(page, "csv-confirm");
   const rows = await fixtureRows();
   checkCsvZip(zip.bytes, {
@@ -379,6 +380,12 @@ test("slider previews without resizing the chart, Cancel restores it and Apply e
   await page.getByTestId("slice-cancel").click();
   await expect.poll(() => readPlot(page)).toEqual(before);
   await expect(clock).toBeFocused();
+  const csv = page.getByTestId("export-csv");
+  await expect(csv).toBeDisabled();
+  await page.getByRole("button", { name: "About CSV export" }).click();
+  await expect(page.locator("cds-signpost")).toContainText("Apply a time slice");
+  await expect(page.locator("cds-signpost span")).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
   await clock.click();
   const start = page.getByTestId("start-time");
   await start.fill("09:00:59");
@@ -390,6 +397,8 @@ test("slider previews without resizing the chart, Cancel restores it and Apply e
   await page.getByTestId("slice-apply").click();
   await expect.poll(async () => (await readPlot(page)).rows).toBe(4);
   await expect(clock).toHaveAttribute("data-active", "true");
+  await expect(csv).toBeEnabled();
+  await expect(csv).toHaveAccessibleDescription("Export CSV using the selected range.");
   await clock.click();
   await page.getByRole("slider", { name: "Start of range" }).press("ArrowRight");
   await expect(start).toHaveValue("09:00:06");
@@ -443,9 +452,12 @@ test("midnight: a shared axis uses each capture's own samples, even for duplicat
   await expect(page.locator(".ts-count")).toHaveText("2 of 3 rows");
   await page.getByTestId("slice-apply").click();
   await expect.poll(() => readPlot(page)).toMatchObject({ range, rows: 2 });
+  await expect(page.getByTestId("export-csv")).toHaveAccessibleDescription(
+    "Export CSV using the shared time range.",
+  );
   await page.getByTestId("export-csv").click();
   await expect(page.getByRole("checkbox", { name: "host (2).csv" })).toBeChecked();
-  await page.getByTestId("csv-all").press("Space");
+  await expect(page.getByTestId("csv-all")).toBeChecked();
   const zip = await download(page, "csv-confirm");
   expect(zip.name).toMatch(/\.zip$/);
   checkCsvZip(zip.bytes, { "host.csv": a.rows(1, 4), "host (2).csv": b.rows(0, 2) });
@@ -495,7 +507,7 @@ test("independent captures remember their ranges after switching off shared time
   await expect(page.locator(".ts-empty")).toContainText("No samples");
   await page.getByTestId("export-csv").click();
   await expect(page.getByRole("checkbox", { name: "first.csv" })).toBeDisabled();
-  await page.getByTestId("csv-all").press("Space");
+  await expect(page.getByTestId("csv-all")).toBeChecked();
   expect((await download(page, "csv-confirm")).bytes.equals(last.rows(7, 10))).toBe(true);
   await clock.click();
   await share.press("Space");
@@ -506,9 +518,76 @@ test("independent captures remember their ranges after switching off shared time
   await page.getByTestId("slice-apply").click();
   await expect.poll(async () => (await readPlot(page)).rows).toBe(3);
   await page.getByTestId("export-csv").click();
-  await page.getByTestId("csv-all").press("Space");
+  await expect(page.getByTestId("csv-all")).toBeChecked();
   const zip = await download(page, "csv-confirm");
   checkCsvZip(zip.bytes, { "first.csv": first.rows(3, 10), "last.csv": last.rows(7, 10) });
+});
+
+test("CSV help and time slice hints are keyboard reachable and restore focus", async ({ page }) => {
+  const input = capture("cpu.csv", "host", clockTimes("03/16/2026", 4));
+  await load(page, [input]);
+  const csv = page.getByTestId("export-csv");
+  const tip = page.locator("cds-signpost");
+  const explanation = page.getByRole("button", { name: "About CSV export" });
+  await page.getByTestId("files-action").focus();
+  await page.keyboard.press("Tab");
+  await expect(explanation).toBeFocused();
+  await explanation.press("Enter");
+  await expect(tip).toContainText("Apply a time slice");
+  await page.keyboard.press("Escape");
+  await expect(tip).toBeHidden();
+  await expect(explanation).toBeFocused();
+  const clock = page.getByTestId("slice-action");
+  await clock.focus();
+  await expect(clock.getByRole("tooltip")).toBeInViewport();
+  await clock.press("Escape");
+  await expect(clock.getByRole("tooltip")).toHaveCount(0);
+  await page.getByTestId("slice-action").click();
+  const start = page.getByTestId("start-time");
+  await expect(start).toHaveAccessibleName("From (UTC)");
+  await expect(start).toHaveAccessibleDescription("03/16/2026");
+  await expect(page.getByTestId("end-time")).toHaveAccessibleName("To (UTC)");
+  await expect(page.getByRole("slider", { name: "Start of range" })).toHaveAttribute(
+    "aria-valuetext",
+    "03/16/2026 09:00:00 UTC",
+  );
+  await start.fill("invalid");
+  await start.press("Enter");
+  await expect(start).toHaveAccessibleDescription(/03\/16\/2026 Use HH:MM:SS/);
+  await start.fill("09:00:02");
+  await page.getByTestId("slice-apply").click();
+  await page.getByTestId("files-action").focus();
+  await page.keyboard.press("Tab");
+  await expect(csv).toBeFocused();
+  await expect(csv).toHaveAccessibleDescription("Export CSV using the selected range.");
+  await page.keyboard.press("Tab");
+  await expect(explanation).toBeFocused();
+  await explanation.press("Space");
+  await expect(tip).toContainText("using the selected range");
+  await page.keyboard.press("Escape");
+  await expect(explanation).toBeFocused();
+});
+
+test("row fallback labels identify row numbers", async ({ page }) => {
+  await load(page, [capture("rows.csv", "host", ["bad", "times"])]);
+  await page.getByTestId("slice-action").click();
+  await expect(page.getByTestId("start-time")).toHaveAccessibleName("From row");
+  await expect(page.getByTestId("end-time")).toHaveAccessibleName("To row");
+  await expect(page.getByRole("slider", { name: "End of range" })).toHaveAttribute(
+    "aria-valuetext",
+    "Row 2",
+  );
+});
+
+test("CSV distinguishes an empty slice from an unsliced file", async ({ page }) => {
+  await load(page, [capture("host.csv", "a", clockTimes("03/17/2026", 4))]);
+  await page.getByTestId("slice-action").click();
+  await page.getByTestId("start-time").fill("09:00:01");
+  await page.getByTestId("end-time").fill("09:00:01");
+  await page.getByTestId("slice-apply").click();
+  const csv = page.getByTestId("export-csv");
+  await expect(csv).toBeDisabled();
+  await expect(csv).toHaveAccessibleDescription("No samples in the selected range.");
 });
 
 test("CSV filtering and sorting preserve selected files and leave the chart unchanged", async ({
@@ -519,6 +598,15 @@ test("CSV filtering and sorting preserve selected files and leave the chart unch
   const c = capture("host-2.csv", "c", clockTimes("01/02/2026", 3));
   const other = capture("other.csv", "d", clockTimes("01/02/2026", 5));
   await load(page, [a, b, c, other]);
+  await page.getByTestId("slice-action").click();
+  const file = page.getByTestId("slice-file");
+  await file.selectOption({ index: 1 });
+  await page.getByTestId("start-time").fill("09:00:02");
+  await file.selectOption({ index: 0 });
+  await page.getByTestId("slice-apply").click();
+  await expect(page.getByTestId("export-csv")).toHaveAccessibleDescription(
+    "Export CSV using each file’s selected range.",
+  );
   const before = await readPlot(page);
   await page.getByTestId("export-csv").click();
   const dialog = page.getByTestId("csv-dialog");
@@ -527,7 +615,10 @@ test("CSV filtering and sorting preserve selected files and leave the chart unch
   const sort = (column: string) =>
     dialog.getByRole("button", { name: "Sort by " + column }).click();
 
-  await expect(dialog.getByRole("checkbox", { name: "active.csv" })).toBeChecked();
+  const active = dialog.getByRole("checkbox", { name: "active.csv" });
+  await expect(active).not.toBeChecked();
+  await expect(dialog.getByRole("checkbox", { name: "host-10.csv" })).toBeChecked();
+  await active.press("Space");
   await filter.fill("HOST-");
   await expect(dialog.getByRole("status")).toContainText("1 selected file is hidden");
   await sort("File");
@@ -546,7 +637,7 @@ test("CSV filtering and sorting preserve selected files and leave the chart unch
   await expect(names).toHaveCount(4);
   await expect(dialog.getByTestId("csv-confirm")).toHaveText("Download ZIP");
   const zip = await download(page, "csv-confirm");
-  checkCsvZip(zip.bytes, { [a.file.name]: a.file.buffer, [b.file.name]: b.file.buffer });
+  checkCsvZip(zip.bytes, { [a.file.name]: a.file.buffer, [b.file.name]: b.rows(1, 10) });
   expect(await readPlot(page)).toEqual(before);
 });
 
@@ -555,6 +646,9 @@ test("CSV select all includes matching files outside the grid viewport", async (
     capture("host-" + i + ".csv", "host-" + i, clockTimes("03/16/2026", 4)),
   );
   await load(page, files);
+  await page.getByTestId("slice-action").click();
+  await page.getByTestId("start-time").fill("09:00:02");
+  await page.getByTestId("slice-apply").click();
   await page.getByTestId("export-csv").click();
   const dialog = page.getByTestId("csv-dialog");
   const grid = dialog.getByRole("grid");

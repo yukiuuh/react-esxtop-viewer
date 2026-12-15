@@ -26,6 +26,25 @@ const compactHeader = "screen and (max-width: 768px)";
 type SearchMode = "inline" | "collapsed" | "expanded";
 
 const Header: React.FC<Props> = (props) => {
+  const [hint, setHint] = useState<string>();
+  useEffect(() => {
+    if (!hint) return;
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setHint(undefined);
+    };
+    document.addEventListener("keydown", dismiss);
+    return () => document.removeEventListener("keydown", dismiss);
+  }, [hint]);
+
+  const tooltip = (label: string) => ({
+    className: "nav-link nav-icon tooltip tooltip-bottom-left tooltip-md",
+    onPointerEnter: () => setHint(label),
+    onPointerLeave: () => setHint(undefined),
+    onFocus: () => setHint(label),
+    onBlur: () => setHint(undefined),
+    onClickCapture: () => setHint(undefined),
+  });
+
   const [inputValue, setInputValue] = useState("");
   const [mode, setMode] = useState<SearchMode>(() =>
     window.matchMedia(compactHeader).matches ? "collapsed" : "inline",
@@ -64,7 +83,7 @@ const Header: React.FC<Props> = (props) => {
             <CdsIcon shape="line-chart" />
             <span className="title">
               esxtop Viewer{" "}
-              <span className="version p7" style={{ color: "var(--cds-alias-utility-gray)" }}>
+              <span className="version p7" style={{ color: "inherit" }}>
                 {props.appVersion}
               </span>
             </span>
@@ -100,40 +119,53 @@ const Header: React.FC<Props> = (props) => {
         {mode !== "inline" && (
           <button
             ref={toggle}
-            className="nav-link nav-icon"
             type="button"
-            title={searchAction}
+            {...tooltip(searchAction)}
             aria-label={searchAction}
             aria-expanded={expanded}
             onClick={expanded ? closeSearch : () => setMode("expanded")}
           >
             <CdsIcon shape={expanded ? "times" : "search"} aria-hidden="true" />
+            {hint === searchAction && (
+              <span role="tooltip" className="tooltip-content">
+                {hint}
+              </span>
+            )}
           </button>
         )}
         {props.onSlice && (
           <button
             id="slice-action"
             type="button"
-            className="nav-link nav-icon"
             data-testid="slice-action"
             data-active={props.sliceActive}
-            title={props.sliceTitle}
+            {...tooltip(props.sliceTitle)}
             aria-label="Time slice"
+            aria-description={props.sliceActive ? props.sliceTitle : undefined}
             aria-haspopup="dialog"
             onClick={props.onSlice}
           >
             <CdsIcon shape="clock" aria-hidden="true" />
+            {hint === props.sliceTitle && (
+              <span role="tooltip" className="tooltip-content">
+                {hint}
+              </span>
+            )}
           </button>
         )}
         <button
-          className="nav-link nav-icon"
           type="button"
-          title="Settings"
+          {...tooltip("Settings")}
           aria-label="Settings"
           aria-haspopup="dialog"
           onClick={props.onSettings}
         >
           <CdsIcon shape="cog" aria-hidden="true" />
+          {hint === "Settings" && (
+            <span role="tooltip" className="tooltip-content">
+              {hint}
+            </span>
+          )}
         </button>
       </div>
     </header>

@@ -671,7 +671,8 @@ test.describe("real esxtop fixture", () => {
         await expect(page.getByTestId("file-status")).toContainText("1 loaded", {
           timeout: 20_000,
         });
-        await expect(page.getByTestId("export-csv")).toBeEnabled();
+        await expect(page.getByTestId("slice-action")).toBeEnabled();
+        await expect(page.getByTestId("export-csv")).toBeDisabled();
         const expectedParser = failure === "blocked compilation" ? "bytes" : "wasm";
         const reason =
           failure === "blocked compilation" ? "WASM initialization failed" : "Stream stalled";

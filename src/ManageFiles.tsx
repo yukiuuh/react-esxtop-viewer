@@ -404,7 +404,6 @@ export default function ManageFiles({ manager }: { manager: AnalysisFiles }) {
         id="files-action"
         data-testid="files-action"
         size="sm"
-        action="outline"
         aria-haspopup="dialog"
         onClick={manage}
       >
