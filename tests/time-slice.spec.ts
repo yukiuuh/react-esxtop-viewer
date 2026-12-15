@@ -1,5 +1,6 @@
 import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
+import desktop from "../src-tauri/tauri.conf.json" with { type: "json" };
 import { checkCsvZip } from "../scripts/lib/check-csv-zip";
 import {
   computeRealDataFingerprint,
@@ -186,6 +187,46 @@ test("virtual tree preserves hierarchy and fits long names in one row", async ({
   await expect(label).toHaveAttribute("title", name);
   expect(await label.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
   expect(await file.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+});
+
+test("file grids and time controls fit the initial desktop window", async ({ page }) => {
+  const main = desktop.app.windows[0]!;
+  await page.setViewportSize({ width: main.width, height: main.height });
+  const times = clockTimes("03/16/2026", 10);
+  await load(page, [
+    capture("host-a.csv", "host-a", times),
+    capture("host-b.csv", "host-b", times),
+  ]);
+
+  const checkGrid = async (dialogId: string) => {
+    const dialog = page.getByTestId(dialogId);
+    const grid = dialog.getByRole("grid");
+    await expect(grid.getByText("host-a.csv", { exact: true })).toBeInViewport({ ratio: 1 });
+    await expect(grid.locator("cds-grid-column:visible").last()).toBeInViewport({ ratio: 1 });
+    // Clarity can render a minimum-width header on top of the next column.
+    const columns = await grid.locator("cds-grid-column:visible").evaluateAll((elements) =>
+      elements.map((el) => {
+        const { left, right } = el.getBoundingClientRect();
+        return { left, right };
+      }),
+    );
+    for (let i = 1; i < columns.length; i++) {
+      expect(columns[i]!.left).toBeGreaterThanOrEqual(columns[i - 1]!.right - 1);
+    }
+  };
+
+  await page.getByTestId("files-action").click();
+  await checkGrid("manage-files");
+  await expect(page.getByTestId("clear-files")).toBeInViewport({ ratio: 1 });
+  await page.keyboard.press("Escape");
+  await page.getByTestId("slice-action").click();
+  await expect(page.getByText("Use shared range")).toBeInViewport({ ratio: 1 });
+  await page.getByTestId("start-time").fill("09:00:04");
+  await expect(page.getByTestId("slice-apply")).toBeInViewport({ ratio: 1 });
+  await page.getByTestId("slice-apply").click();
+  await page.getByTestId("export-csv").click();
+  await checkGrid("csv-dialog");
+  await expect(page.getByTestId("csv-confirm")).toBeInViewport({ ratio: 1 });
 });
 
 test("a long rejected name is logged in full and never resizes the chart", async ({ page }) => {

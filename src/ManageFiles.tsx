@@ -56,7 +56,7 @@ type Sort = { column: Column; order: "ascending" | "descending" } | null;
 type StatusFilter = AnalysisFile["phase"] | "all";
 const collator = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 const columns: { id: Column; label: string; width: string }[] = [
-  { id: "name", label: "File", width: "minmax(0, 1fr)" },
+  { id: "name", label: "File", width: "minmax(160px, 1fr)" },
   { id: "size", label: "Size", width: "104" },
   { id: "start", label: "Start", width: "192" },
   { id: "end", label: "End", width: "192" },
@@ -460,7 +460,7 @@ export default function ManageFiles({ manager }: { manager: AnalysisFiles }) {
               </CdsModalHeader>
               <CdsModalContent>
                 <div cds-layout="vertical gap:md align:stretch">
-                  <div cds-layout="horizontal gap:lg align:vertical-center wrap:none">
+                  <div cds-layout="horizontal gap:md align:vertical-center">
                     <CdsButton size="sm" onClick={() => input.current?.click()}>
                       <CdsIcon shape="plus" aria-hidden="true" />
                       Add files

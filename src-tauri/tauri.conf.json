@@ -49,10 +49,10 @@
     "windows": [
       {
         "fullscreen": false,
-        "height": 600,
+        "height": 720,
         "resizable": true,
         "title": "esxtop viewer",
-        "width": 800,
+        "width": 1152,
         "useHttpsScheme": true
       }
     ],
