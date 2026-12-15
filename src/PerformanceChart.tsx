@@ -93,56 +93,52 @@ const PerformanceChart = memo(
       chartStartedAtMs.current = performance.now();
     }
 
-    useImperativeHandle(
-      ref,
-      () => ({
-        async exportToImage() {
-          if (hasNoData) return;
-          const exportStartedAtMs = performance.now();
-          try {
-            await exportChartImage({
-              render: async () => {
-                const chart = plotlyChartRef.current;
-                if (chart === null) throw new Error("No chart is available to export");
-                return chart.exportPng();
-              },
-              loadBlob: async (dataUrl) => fetch(dataUrl).then((response) => response.blob()),
-              persist: async (blob) => {
-                if (isTauri()) {
-                  const path = await save({ defaultPath: "export.png" });
-                  if (path) {
-                    const arrayBuffer = await blob.arrayBuffer();
-                    await writeFile(path, new Blob([arrayBuffer]).stream());
-                  }
-                  return;
-                }
+    const exportToImage = useCallback(async () => {
+      if (hasNoData) return;
+      const exportStartedAtMs = performance.now();
+      try {
+        await exportChartImage({
+          render: async () => {
+            const chart = plotlyChartRef.current;
+            if (chart === null) throw new Error("No chart is available to export");
+            return chart.exportPng();
+          },
+          loadBlob: async (dataUrl) => fetch(dataUrl).then((response) => response.blob()),
+          persist: async (blob) => {
+            if (isTauri()) {
+              const path = await save({ defaultPath: "export.png" });
+              if (path) {
+                const arrayBuffer = await blob.arrayBuffer();
+                await writeFile(path, new Blob([arrayBuffer]).stream());
+              }
+              return;
+            }
 
-                const link = document.createElement("a");
-                link.download = "export.png";
-                link.href = URL.createObjectURL(blob);
-                link.click();
-                URL.revokeObjectURL(link.href);
-              },
-            });
-            recordPerfDuration("chart.export", exportStartedAtMs, {
-              sessionId: activePerfSessionId(),
-              ...activeDatasetContext(),
-            });
-            perfCollector.checkpoint({
-              checkpoint: "chart.export",
-              sessionId: activePerfSessionId(),
-              ...activeDatasetContext(),
-            });
-          } catch (error) {
-            const message = error instanceof Error ? error.message : "Chart export failed";
-            perfCollector.recordError(message);
-            console.error("Chart export failed:", error);
-            throw error;
-          }
-        },
-      }),
-      [hasNoData],
-    );
+            const link = document.createElement("a");
+            link.download = "export.png";
+            link.href = URL.createObjectURL(blob);
+            link.click();
+            URL.revokeObjectURL(link.href);
+          },
+        });
+        recordPerfDuration("chart.export", exportStartedAtMs, {
+          sessionId: activePerfSessionId(),
+          ...activeDatasetContext(),
+        });
+        perfCollector.checkpoint({
+          checkpoint: "chart.export",
+          sessionId: activePerfSessionId(),
+          ...activeDatasetContext(),
+        });
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Chart export failed";
+        perfCollector.recordError(message);
+        console.error("Chart export failed:", error);
+        throw error;
+      }
+    }, [hasNoData]);
+
+    useImperativeHandle(ref, () => ({ exportToImage }), [exportToImage]);
 
     const title = useMemo(() => buildChartTitle(node, metricField), [node, metricField]);
     const chartViewSignature = useMemo(
@@ -293,6 +289,7 @@ const PerformanceChart = memo(
     return (
       <PlotlyChart
         ref={plotlyChartRef}
+        onExportPng={exportToImage}
         series={baseSeries}
         legendSettings={chartViewChanged ? defaultLegendSettings : legendSettings}
         layout={plotLayout}

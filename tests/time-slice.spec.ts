@@ -18,17 +18,18 @@ const capture = (name: string, host: string, times: string[]) => {
 };
 const clockTimes = (day: string, count: number) =>
   Array.from({ length: count }, (_, i) => day + " 09:00:" + String(i * 2).padStart(2, "0"));
+const camera = (page: Page) => page.locator('.plotly-chart .modebar [data-title="Export PNG"]');
 const load = async (page: Page, captures: ReturnType<typeof capture>[]) => {
   await page.goto("/");
   await expect(page.getByTestId("slice-action")).toHaveCount(0);
   const csv = page.getByTestId("export-csv");
   await expect(csv).toBeVisible();
   await expect(csv).toBeDisabled();
-  await expect(page.getByTestId("export-chart")).toBeDisabled();
+  await expect(camera(page)).toHaveCount(0);
   await page.getByTestId("file-input").setInputFiles(captures.map((c) => c.file));
   await expect(page.getByTestId("file-status")).toHaveText(captures.length + " loaded");
   await expect(csv).toBeEnabled();
-  await expect(page.getByTestId("export-chart")).toBeDisabled();
+  await expect(camera(page)).toHaveCount(0);
   await expect(page.locator(".ts-actions")).not.toContainText(".csv");
   await expect(page.getByTestId("slice-action")).toHaveText("");
   expect(await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.selectMetric("leaf"))).toBe(true);
@@ -110,7 +111,7 @@ test("adding files keeps the expanded tree and time slice and continues past fai
   await dlg.locator("cds-modal-actions").getByText("Close", { exact: true }).click();
   await expect(leaf).toBeVisible();
   await expect(page.getByTestId("slice-action")).toHaveAttribute("data-active", "true");
-  await expect(page.getByTestId("export-chart")).toBeEnabled();
+  await expect(camera(page)).toBeVisible();
   expect(await chart.boundingBox()).toEqual(before);
   expect(await readPlot(page)).toMatchObject({ title, range, rows: 4 });
   await page.getByTestId("export-csv").click();
@@ -128,7 +129,7 @@ test("adding files keeps the expanded tree and time slice and continues past fai
   await dlg.locator("cds-modal-actions").getByText("Close", { exact: true }).click();
   await expect(page.getByTestId("metric-row")).toHaveText("next.csv");
   await expect(page.getByTestId("slice-action")).toHaveAttribute("data-active", "false");
-  await expect(page.getByTestId("export-chart")).toBeDisabled();
+  await expect(camera(page)).toHaveCount(0);
   expect((await download(page, "export-csv")).bytes.equals(next.file.buffer)).toBe(true);
 });
 
@@ -191,9 +192,12 @@ test("a long rejected name is logged in full and never resizes the chart", async
 
 test("the chart toolbar keeps zoom, pan and reset without point selection", async ({ page }) => {
   await load(page, [capture("cpu.csv", "host", clockTimes("03/16/2026", 21))]);
-  await page.locator(".plotly-chart").hover();
+  await page.mouse.move(0, 0);
   const toolbar = page.locator(".plotly-chart .modebar");
-  for (const title of ["Zoom", "Pan", "Reset axes"]) {
+  await expect(toolbar).not.toHaveClass(/modebar--hover/);
+  await expect(page.locator(".ts-actions")).not.toContainText(/export png/i);
+  await expect(camera(page)).toHaveCount(1);
+  for (const title of ["Zoom", "Pan", "Reset axes", "Export PNG"]) {
     await expect(toolbar.locator(`[data-title="${title}"]`)).toBeVisible();
   }
   await expect(
@@ -304,6 +308,12 @@ test("slider previews without resizing the chart, Cancel restores it and Apply e
   await expect(start).toHaveValue("09:00:06");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  const [png] = await Promise.all([page.waitForEvent("download"), camera(page).click()]);
+  expect(png.suggestedFilename()).toBe("export.png");
+  expect((await readFile(await png.path())).subarray(0, 8).toString("hex")).toBe(
+    "89504e470d0a1a0a",
+  );
+  expect((await readPlot(page)).rows).toBe(4);
   const output = await download(page, "export-csv");
   expect(output.name).toContain("cpu_03162026-090005_03162026-090012");
   expect(output.bytes.equals(input.rows(3, 7))).toBe(true);

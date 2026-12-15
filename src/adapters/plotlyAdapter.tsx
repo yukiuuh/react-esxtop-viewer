@@ -43,11 +43,24 @@ const plotStyle = {
   width: "100%",
   height: "100%",
 } satisfies CSSProperties;
-const plotConfig = {
-  responsive: false,
-  doubleClick: "autosize",
-  modeBarButtonsToRemove: ["toImage", "select2d", "lasso2d"],
-} satisfies Partial<Config>;
+const createPlotConfig = (onExportPng: () => Promise<void>) =>
+  ({
+    responsive: false,
+    doubleClick: "autosize",
+    displayModeBar: true,
+    modeBarButtonsToRemove: ["toImage", "select2d", "lasso2d"],
+    modeBarButtonsToAdd: [
+      {
+        name: "exportPng",
+        title: "Export PNG",
+        icon: Plotly.Icons.camera,
+        click: () => {
+          // The chart reports errors and rethrows for programmatic callers.
+          void onExportPng().catch(() => {});
+        },
+      },
+    ],
+  }) satisfies Partial<Config>;
 
 export type LegendSetting = {
   readonly name: string;
@@ -253,6 +266,7 @@ export interface PlotlyChartHandle {
 }
 
 interface PlotlyChartProps {
+  readonly onExportPng: () => Promise<void>;
   readonly series: readonly ChartSeries[];
   readonly legendSettings: readonly LegendSetting[];
   readonly layout: ChartLayout;
@@ -339,6 +353,7 @@ export const consumePlotlyUpdateFallback = <Render extends PendingPlotlyRender>(
 
 const PlotlyChart = memo(
   forwardRef<PlotlyChartHandle, PlotlyChartProps>((props, ref) => {
+    const plotConfig = useMemo(() => createPlotConfig(props.onExportPng), [props.onExportPng]);
     const columnCacheRef = useRef(new WeakMap<MetricColumn, PlotData["x"]>());
     const compactSeries = useMemo(
       () => buildPlotlyBaseSeries(props.series, columnCacheRef.current),
