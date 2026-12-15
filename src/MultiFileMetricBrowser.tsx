@@ -97,6 +97,9 @@ const MetricTreeRow = memo((props: MetricTreeRowProps) => {
   return (
     <CdsTreeItem
       ref={elementRef}
+      aria-level={row.depth + 1}
+      aria-posinset={row.position}
+      aria-setsize={row.siblings}
       data-testid="metric-row"
       data-row-id={row.id}
       data-node-path={row.node.path}
@@ -110,9 +113,11 @@ const MetricTreeRow = memo((props: MetricTreeRowProps) => {
         top: 0,
         left: 0,
         width: "100%",
+        boxSizing: "border-box",
+        containerType: "inline-size",
         height: `${height}px`,
         transform: `translateY(${start}px)`,
-        paddingLeft: `${row.depth * 1.2}rem`,
+        paddingInlineStart: `clamp(0px, ${row.depth * 1.2}rem, 100% - 7rem)`,
         cursor: row.isSelectable ? "pointer" : "default",
       }}
     >
@@ -125,7 +130,10 @@ const MetricTreeRow = memo((props: MetricTreeRowProps) => {
               : "blocks-group"
         }
       />
-      {row.node.id}
+      {/* Leave space for Clarity's expander, icon and gaps so the item stays one row tall. */}
+      <span cds-text="truncate" title={row.node.id} style={{ maxWidth: "calc(100cqi - 4.6rem)" }}>
+        {row.node.id}
+      </span>
     </CdsTreeItem>
   );
 });
@@ -158,8 +166,9 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
   const rowVirtualizer = useVirtualizer({
     count: flatRows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 36, // 1行の高さをより現実に即した36pxに修正
-    overscan: 10,
+    estimateSize: () => 36,
+    // Buffer 216px on either side without mounting extra Clarity elements on large jumps.
+    overscan: 6,
   });
 
   useImperativeHandle(
@@ -225,35 +234,36 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
       data-testid="metric-browser"
       style={{ height: "100%", overflowY: "scroll", overflowX: "clip" }}
     >
-      <div style={{ overflow: "visible", width: "90vw" }}>
-        <CdsTree
-          style={{
-            height: `${rowVirtualizer.getTotalSize()}px`,
-            width: "100%",
-            position: "relative",
-            userSelect: "none",
-          }}
-        >
-          {rowVirtualizer.getVirtualItems().map((virtualItem) => {
-            const row = flatRows[virtualItem.index];
-            if (!row) return null;
-            return (
-              <MetricTreeRow
-                key={row.id}
-                row={row}
-                selected={
-                  row.isSelectable &&
-                  isSameMetricSelection(selection, createMetricSelection(row.datasetId, row.node))
-                }
-                height={virtualItem.size}
-                start={virtualItem.start}
-                onToggleExpand={handleToggleExpand}
-                onSelectNode={handleSelectNode}
-              />
-            );
-          })}
-        </CdsTree>
-      </div>
+      {/* Parents can scroll out of the virtual window. Expose the logical hierarchy
+          on mounted items instead of nesting them under unmounted ancestors. */}
+      <CdsTree
+        aria-label="Metrics"
+        style={{
+          height: `${rowVirtualizer.getTotalSize()}px`,
+          width: "100%",
+          position: "relative",
+          userSelect: "none",
+        }}
+      >
+        {rowVirtualizer.getVirtualItems().map((virtualItem) => {
+          const row = flatRows[virtualItem.index];
+          if (!row) return null;
+          return (
+            <MetricTreeRow
+              key={row.id}
+              row={row}
+              selected={
+                row.isSelectable &&
+                isSameMetricSelection(selection, createMetricSelection(row.datasetId, row.node))
+              }
+              height={virtualItem.size}
+              start={virtualItem.start}
+              onToggleExpand={handleToggleExpand}
+              onSelectNode={handleSelectNode}
+            />
+          );
+        })}
+      </CdsTree>
     </div>
   );
 });

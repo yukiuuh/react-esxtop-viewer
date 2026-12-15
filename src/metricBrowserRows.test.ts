@@ -63,6 +63,12 @@ describe("metric browser rows", () => {
     const metrics = rows.filter((row) => row.depth === 1);
 
     expect(roots.map((row) => row.node.id)).toEqual(["same-name.csv", "same-name.csv"]);
+    expect(rows.map(({ position, siblings }) => [position, siblings])).toEqual([
+      [1, 2],
+      [1, 1],
+      [2, 2],
+      [1, 1],
+    ]);
     expect(new Set(roots.map((row) => row.id)).size).toBe(2);
     expect(metrics.map((row) => row.node.path)).toEqual([
       "Host > CPU > Usage",

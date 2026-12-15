@@ -167,6 +167,21 @@ test("a bad first import reports its header and can be removed with the other fa
   await expect(page.getByTestId("metric-row")).toHaveCount(0);
 });
 
+test("virtual tree preserves hierarchy and fits long names in one row", async ({ page }) => {
+  const name = "capture-" + "x".repeat(90) + ".csv";
+  await load(page, [capture(name, "host", clockTimes("03/16/2026", 4))]);
+  await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.expandMetricTree());
+  const tree = page.getByRole("tree", { name: "Metrics" });
+  const file = tree.getByRole("treeitem").first();
+  await expect(file).toHaveAttribute("aria-level", "1");
+  await expect(file).toHaveAttribute("aria-setsize", "1");
+  await expect(tree.getByRole("treeitem").nth(1)).toHaveAttribute("aria-level", "2");
+  const label = file.locator("span[title]");
+  await expect(label).toHaveAttribute("title", name);
+  expect(await label.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(true);
+  expect(await file.evaluate((el) => el.scrollHeight <= el.clientHeight)).toBe(true);
+});
+
 test("a long rejected name is logged in full and never resizes the chart", async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 640 });
   const current = capture("current.csv", "host-a", clockTimes("03/16/2026", 10));
