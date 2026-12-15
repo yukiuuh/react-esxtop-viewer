@@ -130,6 +130,7 @@ const readRawCsvHeader = async (
   }
 
   if (headerByteLength === 0) {
+    if (file.size > 0) throw new WorkerParseFailure("invalid-header", "Blank first line");
     throw new WorkerParseFailure("empty-file", "Empty CSV file");
   }
 
@@ -153,7 +154,10 @@ const resolveCsvHeader = async (
   bytes: Uint8Array<ArrayBuffer>,
   knownSchemas: readonly KnownMetricSchema[],
 ): Promise<ResolvedCsvHeader> => {
-  const decode = () => parseCsvHeaderLine(new TextDecoder().decode(bytes));
+  const decode = () => {
+    const line = new TextDecoder().decode(bytes);
+    return line ? parseCsvHeaderLine(line) : [];
+  };
   const digest = sha256Hex(bytes);
   if (knownSchemas.length) {
     // A cache hit skips both UTF-8 decoding and tree construction.
@@ -504,7 +508,7 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
         throw new WorkerParseFailure("worker-failed", "Parser header fields are unavailable");
       }
       if (fields.length === 0) {
-        throw new WorkerParseFailure("read-failed", "Expected column names in the CSV header.");
+        throw new WorkerParseFailure("invalid-header", "Expected column names in the CSV header.");
       }
       emitProgress({
         type: "progress",
@@ -679,7 +683,12 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
         type: "error",
         requestId,
         sessionId,
-        error: { code, message, fileName: file.name },
+        error: {
+          code,
+          message,
+          fileName: file.name,
+          ...(error instanceof Error && error.stack ? { workerStack: error.stack } : {}),
+        },
       });
     } catch {
       // The Worker is closed below even if its terminal error cannot be posted.

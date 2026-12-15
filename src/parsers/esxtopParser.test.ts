@@ -202,6 +202,7 @@ describe("esxtopParser worker lifecycle", () => {
       vi.advanceTimersByTime(5_000);
       await expect(parsePromise).rejects.toMatchObject({
         message: "CSV import stopped responding",
+        data: { code: "timeout" },
       });
       expect(worker.terminate).toHaveBeenCalledTimes(1);
       expect(perfCollector.snapshot().diagnostics.activeWorkerCount).toBe(0);

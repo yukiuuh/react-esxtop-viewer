@@ -92,12 +92,22 @@ export interface ParsedMetricTransfer {
   readonly workerPostStartedAtEpochMs: number;
 }
 
-export type WorkerErrorCode = "empty-file" | "read-failed" | "aborted" | "worker-failed";
+export const workerErrorCodes = [
+  "empty-file",
+  "invalid-header",
+  "unsupported-file",
+  "read-failed",
+  "timeout",
+  "aborted",
+  "worker-failed",
+] as const;
+export type WorkerErrorCode = (typeof workerErrorCodes)[number];
 
 export interface WorkerErrorData {
   readonly code: WorkerErrorCode;
   readonly message: string;
   readonly fileName: string;
+  readonly workerStack?: string;
 }
 
 export type ParseWorkerResponse =

@@ -884,7 +884,7 @@ describe("esxtop parser Worker column-store transfer", () => {
     await waitForClose(scope);
     expect(scope.deliveredResponses.filter((message) => message.type === "error")).toMatchObject([
       {
-        error: { code: "read-failed", message: "Expected column names in the CSV header." },
+        error: { code: "invalid-header", message: "Expected column names in the CSV header." },
       },
     ]);
     expect(scope.deliveredResponses.some((message) => message.type === "done")).toBe(false);
