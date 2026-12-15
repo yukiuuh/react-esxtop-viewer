@@ -34,7 +34,7 @@ fi
 
 if [ ! -f node_modules/.yarn-integrity ] || [ "${installed_checksum}" != "${workspace_checksum}" ]; then
   echo "Synchronizing the container dependency volume from yarn.lock..."
-  corepack yarn install --frozen-lockfile --non-interactive
+  corepack yarn install --frozen-lockfile --ignore-scripts --non-interactive
   printf '%s\n' "${workspace_checksum}" > "${install_checksum_file}"
 fi
 

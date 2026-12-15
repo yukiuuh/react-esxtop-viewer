@@ -81,4 +81,4 @@ docker compose run --rm workspace yarn perf:compare \
   --base perf/baselines/previous.json --current .perf/after.json
 ```
 
-Use [previous.json](../perf/baselines/previous.json) for the last accepted run and [initial.json](../perf/baselines/initial.json) for cumulative comparisons. Keep local reports in `.perf/` and CI results in workflow artifacts.
+The checked-in reports were recorded with Node 24.4.1. Before comparing runs on Node 24.24.0, record a new baseline on the reference machine and pass its path to `--base`. Preserve the original measurements. Keep local reports in `.perf/` and CI results in workflow artifacts.

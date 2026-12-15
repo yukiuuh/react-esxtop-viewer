@@ -1,5 +1,5 @@
 {
-  "name": "react-esxtop-viewer (Node 24.4.1)",
+  "name": "react-esxtop-viewer (Node 24.24.0)",
   "dockerComposeFile": ["../compose.yaml"],
   "service": "workspace",
   "runServices": ["workspace"],

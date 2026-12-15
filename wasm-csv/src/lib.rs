@@ -197,6 +197,7 @@ mod wasm {
         static BLOCK: RefCell<Scratch> = RefCell::new(Scratch::default());
     }
 
+    #[link(wasm_import_module = "env")]
     extern "C" {
         fn parse_fallback(ptr: *const u8, len: usize) -> f64;
     }

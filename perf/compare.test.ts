@@ -39,7 +39,7 @@ const environment: PerfEnvironment = {
   logicalCpuCount: 8,
   memoryBytes: 12 * 1024 * 1024 * 1024,
   sharedMemoryBytes: 2 * 1024 * 1024 * 1024,
-  nodeVersion: "v24.4.1",
+  nodeVersion: "v24.24.0",
   chromiumVersion: "Chromium 1",
   headless: true,
   launchArgs: ["--enable-precise-memory-info"],

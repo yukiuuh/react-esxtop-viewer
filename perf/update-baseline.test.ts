@@ -128,7 +128,7 @@ const createFormalReport = (): PerfRunReport => ({
     logicalCpuCount: 8,
     memoryBytes: 12 * 1024 * 1024 * 1024,
     sharedMemoryBytes: 2 * 1024 * 1024 * 1024,
-    nodeVersion: "v24.4.1",
+    nodeVersion: "v24.24.0",
     chromiumVersion: "151.0.7922.34",
     headless: true,
     launchArgs: ["--enable-precise-memory-info"],
