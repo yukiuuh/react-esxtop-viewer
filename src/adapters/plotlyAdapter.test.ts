@@ -105,6 +105,10 @@ describe("Plotly adapter", () => {
   });
 
   test("normalizes only supported relayout values", () => {
+    expect(normalizeRelayoutEvent({ "xaxis.range": [0, 5] })).toEqual({
+      xRangeStart: 0,
+      xRangeEnd: 5,
+    });
     expect(
       normalizeRelayoutEvent({
         "xaxis.range[0]": "2024-01-01T00:00:00Z",

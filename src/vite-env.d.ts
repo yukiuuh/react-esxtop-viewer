@@ -9,3 +9,6 @@ interface ImportMetaEnv {
 interface ImportMeta {
   readonly env: ImportMetaEnv;
 }
+
+declare const __ESXTOP_CSV_PARSER__: "js" | "bytes" | "wasm";
+declare const __ESXTOP_CSV_WASM__: string;

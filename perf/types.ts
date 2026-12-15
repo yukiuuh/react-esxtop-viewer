@@ -1,9 +1,10 @@
+import type { CompressionMode } from "../src/parsers/compression";
 import type { DatasetId } from "../src/models/dataset";
 import type { LoadSessionId } from "../src/models/loadSession";
 export type { DatasetId } from "../src/models/dataset";
 export type { LoadSessionId } from "../src/models/loadSession";
 
-export const PERF_REPORT_SCHEMA_VERSION = 1 as const;
+export const PERF_REPORT_SCHEMA_VERSION = 2 as const;
 export const PERF_COMPARISON_SCHEMA_VERSION = 1 as const;
 
 export type PerfPhase =
@@ -22,7 +23,6 @@ export type PerfPhase =
   | "tree.flatten"
   | "chart.buildSeries"
   | "chart.afterPlot"
-  | "chart.export"
   | "load.abort"
   | "dataset.clear";
 
@@ -39,6 +39,24 @@ export interface PerfDurationSample {
   readonly seriesCount?: number;
   readonly pointCount?: number;
   readonly transferBytes?: number;
+  readonly csv?: {
+    readonly parser: "js" | "bytes" | "wasm";
+    readonly parallelism?: number;
+    readonly readMs?: number;
+    readonly newlineMs?: number;
+    readonly numericMs?: number;
+    readonly inputMs: number;
+    readonly inputBytes: number;
+    readonly outputMs?: number;
+    // Older comparison builds measured the transpose separately.
+    readonly transposeMs?: number;
+    readonly outputWriteBytes?: number;
+    readonly columnIndexBytes?: number;
+    readonly compression?: Exclude<CompressionMode, "auto">;
+    readonly wasmBytes: number;
+    readonly wasmPackedBlocks?: number;
+    readonly scratchBytes: number;
+  };
 }
 
 export interface WorkerPerfSample extends PerfDurationSample {
@@ -58,7 +76,6 @@ export type PerfHeapCheckpoint =
   | "main.workerResultReceived"
   | "dataset.committed"
   | "chart.afterPlot"
-  | "chart.export"
   | "dataset.cleared"
   | "gc.complete";
 
@@ -155,24 +172,13 @@ export interface PerfCollectorApi {
   snapshot(): PerfCollectorSnapshot;
 }
 
-export type PerfScenarioId = "R1" | "R2" | "R3" | "R4" | "R5" | "R6" | "R7" | "R8" | "R9";
-
-export const PERF_SCENARIO_IDS: readonly PerfScenarioId[] = [
-  "R1",
-  "R2",
-  "R3",
-  "R4",
-  "R5",
-  "R6",
-  "R7",
-  "R8",
-  "R9",
-];
+export const PERF_SCENARIO_IDS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"] as const;
+export type PerfScenarioId = (typeof PERF_SCENARIO_IDS)[number];
 
 export type PerfMetricKey =
   | `${PerfPhase}.durationMs`
+  | "worker.numeric.durationMs"
   | "load.total.durationMs"
-  | "chart.export.total.durationMs"
   | "load.staleCommit.count"
   | "load.replacementOwnsFinal.count"
   | "heap.peak.bytes"
@@ -230,6 +236,7 @@ export interface PerfMetricSummary {
 }
 
 export interface PerfScenarioReport {
+  readonly parser?: "js" | "wasm";
   readonly id: PerfScenarioId;
   readonly name: string;
   readonly warmupRuns: number;
@@ -280,6 +287,8 @@ export type PerfScenarioRunCounts = {
 };
 
 export interface PerfRunConfiguration {
+  // Reports predating compact storage measured the dense fixture buffer.
+  readonly columnStorage?: "packed-v1";
   readonly warmupRuns: number;
   readonly scenarioRunCounts: PerfScenarioRunCounts;
   readonly observedWorkerConcurrency: number;
@@ -337,6 +346,10 @@ export interface PerfRunReport {
   readonly environment: PerfEnvironment;
   readonly provenance: PerfRunProvenance;
   readonly configuration: PerfRunConfiguration;
+  readonly parserComparison?: {
+    readonly defaultParser: "wasm" | "ts-only";
+    readonly typescript: readonly PerfScenarioReport[];
+  };
   readonly scenarios: readonly PerfScenarioReport[];
   readonly typeHoleAudit: TypeHoleAuditReport | null;
 }

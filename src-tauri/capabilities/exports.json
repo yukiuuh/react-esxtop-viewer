@@ -1,0 +1,12 @@
+{
+  "identifier": "exports",
+  "description": "Save chart images and stream CSV or ZIP exports to user-selected files.",
+  "windows": ["main"],
+  "permissions": [
+    "dialog:allow-save",
+    "fs:deny-default",
+    "fs:allow-open",
+    "fs:allow-write",
+    "core:resources:allow-close"
+  ]
+}

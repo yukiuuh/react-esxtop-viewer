@@ -95,12 +95,6 @@ const requiredTestMetrics: Readonly<Record<PerfScenarioId, readonly PerfMetricKe
     "chart.listener.remaining.count",
     "chart.instance.count",
   ],
-  R9: [
-    "chart.export.durationMs",
-    "chart.export.total.durationMs",
-    "heap.peak.bytes",
-    "heap.totalPeak.bytes",
-  ],
 };
 
 afterEach(async () => {
@@ -128,7 +122,7 @@ const createFormalReport = (): PerfRunReport => ({
     logicalCpuCount: 8,
     memoryBytes: 12 * 1024 * 1024 * 1024,
     sharedMemoryBytes: 2 * 1024 * 1024 * 1024,
-    nodeVersion: "v24.4.1",
+    nodeVersion: "v24.24.0",
     chromiumVersion: "151.0.7922.34",
     headless: true,
     launchArgs: ["--enable-precise-memory-info"],
@@ -316,7 +310,7 @@ describe("formal performance baseline guard", () => {
         ...formal,
         fixture: { ...formal.fixture, sha256: "a".repeat(64) },
       }),
-    ).toThrow("fixture.sha256 must match testdata/real/expected.json");
+    ).toThrow("fixture.sha256 must match tests/fixtures/esxtop_sample.expected.json");
   });
 
   test("requires a complete and internally consistent type-hole audit", () => {
@@ -363,7 +357,7 @@ describe("formal performance baseline guard", () => {
 
     await writePerfReport(partial, currentPath);
     await expect(readFile(currentPath, "utf8")).resolves.toContain('"scenarios"');
-    await expect(updateBaseline({ currentPath, baselinePath })).rejects.toThrow("exactly 9 R1-R9");
+    await expect(updateBaseline({ currentPath, baselinePath })).rejects.toThrow("exactly 8 R1-R8");
     await expect(access(baselinePath)).rejects.toBeDefined();
   });
 
@@ -394,16 +388,16 @@ describe("formal performance baseline guard", () => {
     ).toThrow("R1.measuredRuns=5");
   });
 
-  test("requires every R1-R9 scenario exactly once", () => {
+  test("requires every R1-R8 scenario exactly once", () => {
     const formal = createFormalReport();
-    const r8 = formal.scenarios.find((scenario) => scenario.id === "R8");
-    if (r8 === undefined) throw new Error("Test fixture is missing R8");
+    const r7 = formal.scenarios.find((scenario) => scenario.id === "R7");
+    if (r7 === undefined) throw new Error("Test fixture is missing R7");
     expect(() =>
       assertFormalBaselineReport({
         ...formal,
-        scenarios: formal.scenarios.map((scenario) => (scenario.id === "R9" ? r8 : scenario)),
+        scenarios: formal.scenarios.map((scenario) => (scenario.id === "R8" ? r7 : scenario)),
       }),
-    ).toThrow("exactly one R8");
+    ).toThrow("exactly one R7");
   });
 
   test("rejects a scenario that omits a required metric", () => {

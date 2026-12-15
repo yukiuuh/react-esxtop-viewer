@@ -1,0 +1,5 @@
+"(PDH-CSV 4.0) (UTC)(0)","\\sim.invalid\Port(7)\Device","\\sim.invalid\Port(7)\Driver","\\sim.invalid\Port(7)\State","\\sim.invalid\Port(7)\Channels","\\sim.invalid\Port(7)\Latency","\\sim.invalid\Port(7)\Count","\\sim.invalid\Port(7)\Rate",
+"04/01/2024 08:00:00","link7","mock_bus","Ready","2/7","1.75ms","9007199254740993","13.25",
+"04/01/2024 08:00:05","link7","mock_bus","待機","0/7","","0","-0.00",
+"04/01/2024 08:00:10","link8","sim_v2","","5/8","0.5秒","42","8.5e-2",
+"04/01/2024 08:00:15","","","Offline","","-2.5ms","17","6.00",

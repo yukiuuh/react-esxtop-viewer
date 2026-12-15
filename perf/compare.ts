@@ -1,7 +1,7 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, dirname, extname } from "node:path";
 import { pathToFileURL } from "node:url";
-import referenceFixture from "../testdata/real/expected.json";
+import { DENSE_FIXTURE_BYTES, PACKED_FIXTURE_BYTES } from "./fixtureStorage";
 import { findMetric, readPerfReport } from "./report";
 import { assertFormalBaselineReport } from "./update-baseline";
 import {
@@ -35,11 +35,6 @@ const baseReference = (
   metric: PerfMetricReference["metric"],
   statistic: PerfMetricReference["statistic"],
 ): PerfMetricReference => metricReference("base", scenario, metric, statistic);
-
-const REAL_FIXTURE_NUMERIC_BYTES =
-  referenceFixture.rowCount *
-  referenceFixture.fieldCount *
-  Float64Array.BYTES_PER_ELEMENT;
 
 export const STANDARD_BUDGET_RULES = [
   {
@@ -292,7 +287,7 @@ export const QUEUE_BUDGET_RULES = [
   ...CANCELLATION_BUDGET_RULES,
 ] satisfies readonly PerfBudgetRule[];
 
-export const COLUMN_BUDGET_RULES = [
+const columnBudgetRules = (fixtureBytes: number): readonly PerfBudgetRule[] => [
   {
     id: "column-r1-main-thread-peak-heap",
     description: "R1 main-thread peak heap improves by at least 25%",
@@ -408,28 +403,28 @@ export const COLUMN_BUDGET_RULES = [
     description: "R1 transfers one complete real-fixture numeric buffer in every run",
     kind: "exact-value",
     actual: currentReference("R1", "worker.transfer.bytes", "max"),
-    expectedValue: REAL_FIXTURE_NUMERIC_BYTES,
+    expectedValue: fixtureBytes,
   },
   {
     id: "column-r1-transfer-bytes-exact-minimum",
     description: "R1 never omits bytes from its real-fixture numeric buffer",
     kind: "exact-value",
     actual: currentReference("R1", "worker.transfer.bytes", "min"),
-    expectedValue: REAL_FIXTURE_NUMERIC_BYTES,
+    expectedValue: fixtureBytes,
   },
   {
     id: "column-r2-transfer-bytes-exact-maximum",
     description: "R2 transfers two complete real-fixture numeric buffers in every run",
     kind: "exact-value",
     actual: currentReference("R2", "worker.transfer.bytes", "max"),
-    expectedValue: REAL_FIXTURE_NUMERIC_BYTES * 2,
+    expectedValue: fixtureBytes * 2,
   },
   {
     id: "column-r2-transfer-bytes-exact-minimum",
     description: "R2 never omits either real-fixture numeric buffer",
     kind: "exact-value",
     actual: currentReference("R2", "worker.transfer.bytes", "min"),
-    expectedValue: REAL_FIXTURE_NUMERIC_BYTES * 2,
+    expectedValue: fixtureBytes * 2,
   },
   {
     id: "column-main-thread-conversion",
@@ -554,7 +549,10 @@ export const COLUMN_BUDGET_RULES = [
     maxValue: 1,
   },
   ...CANCELLATION_BUDGET_RULES,
-] satisfies readonly PerfBudgetRule[];
+];
+
+export const COLUMN_BUDGET_RULES = columnBudgetRules(PACKED_FIXTURE_BYTES);
+const legacyColumnBudgetRules = columnBudgetRules(DENSE_FIXTURE_BYTES);
 
 export const TREE_BUDGET_RULES = [
   {
@@ -802,13 +800,17 @@ export const PLOTLY_BUDGET_RULES = [
   },
 ] satisfies readonly PerfBudgetRule[];
 
-export const budgetRulesForProfile = (profile: PerfBudgetProfile): readonly PerfBudgetRule[] => {
+export const budgetRulesForProfile = (
+  profile: PerfBudgetProfile,
+  packedColumns = true,
+): readonly PerfBudgetRule[] => {
+  const columns = packedColumns ? COLUMN_BUDGET_RULES : legacyColumnBudgetRules;
   if (profile === "standard") return STANDARD_BUDGET_RULES;
   if (profile === "cancellation") {
     return [...STANDARD_BUDGET_RULES, ...CANCELLATION_BUDGET_RULES];
   }
   if (profile === "queue") return QUEUE_BUDGET_RULES;
-  if (profile === "column") return COLUMN_BUDGET_RULES;
+  if (profile === "column") return columns;
   if (profile === "tree") return TREE_BUDGET_RULES;
   if (profile === "plotly") return PLOTLY_BUDGET_RULES;
 
@@ -817,7 +819,7 @@ export const budgetRulesForProfile = (profile: PerfBudgetProfile): readonly Perf
     ...STANDARD_BUDGET_RULES,
     ...CANCELLATION_BUDGET_RULES,
     ...QUEUE_BUDGET_RULES,
-    ...COLUMN_BUDGET_RULES,
+    ...columns,
     ...TREE_BUDGET_RULES,
     ...PLOTLY_BUDGET_RULES,
   ]) {
@@ -1103,9 +1105,10 @@ export const comparePerfReports = (
   profile: PerfBudgetProfile = current.configuration.budgetProfile,
 ): PerfComparisonReport => {
   const compatibilityIssues = findCompatibilityIssues(base, current);
-  const checks = budgetRulesForProfile(profile).map((rule) =>
-    evaluateBudgetRule(rule, base, current),
-  );
+  const checks = budgetRulesForProfile(
+    profile,
+    current.configuration.columnStorage === "packed-v1",
+  ).map((rule) => evaluateBudgetRule(rule, base, current));
   const compatible = compatibilityIssues.length === 0;
   return {
     schemaVersion: PERF_COMPARISON_SCHEMA_VERSION,

@@ -1,11 +1,24 @@
+import {
+  type BodyRequest,
+  type BodyRange,
+  type BuiltColumnStore,
+  columnBuffers,
+  shouldStartBodyWorker,
+  startBodyWorker,
+  runBodyWorker,
+} from "./bodyWorker";
+import { readChunk, CHUNK_BYTES, streamByteRows, WorkerParseFailure } from "./byteRows";
+import { sampleBlockMode, MAX_BLOCK_ROWS } from "./columnCodec";
+import { selectCompression, ZERO_MIN_BYTES, type CompressionMode } from "./compression";
+import type { CsvImportOptions } from "./importOptions";
+import { createStreamColumns } from "./streamColumns";
+import { initializeWasmParser } from "./wasmBlock";
 import { parseCsvHeaderLine } from "./csvFormat";
-import { computeEsxtopFieldTree } from "./esxtopTree";
-import type { TreeNode } from "../TreeNode";
+import { buildEsxtopTreeIndex, materializeEsxtopTree } from "./esxtopTree";
 import type { WorkerPerfSample } from "../../perf/types";
-import { parseNumericMetricValue } from "./metricValue";
+import { parseByteRow } from "./byteNumbers";
 import {
   assertNever,
-  METRIC_COLUMN_STORE_LAYOUT,
   METRIC_SCHEMA_LAYOUT,
   METRIC_SCHEMA_TRANSFER_LAYOUT,
   type HeaderSha256,
@@ -14,8 +27,6 @@ import {
   type ParseWorkerCommand,
   type ParseWorkerRequest,
   type ParseWorkerResponse,
-  type TransferredMetricColumnStore,
-  type WorkerErrorCode,
 } from "./workerProtocol";
 
 type WorkerMeasureData = Omit<WorkerPerfSample, "sessionId">;
@@ -26,22 +37,10 @@ interface CsvDataDimensions {
   readonly columnCount: number;
 }
 
-interface RawCsvHeader {
-  readonly bytes: Uint8Array<ArrayBuffer>;
-  readonly sha256: HeaderSha256;
-}
-
 interface ResolvedCsvHeader {
   readonly fields: string[] | null;
   readonly headerSha256: HeaderSha256;
   readonly knownSchema: KnownMetricSchema | undefined;
-}
-
-interface BuiltColumnStore {
-  readonly store: TransferredMetricColumnStore;
-  readonly numericBuffer: ArrayBuffer;
-  readonly parseRowsMeasure: CompletedWorkerMeasure;
-  readonly buildColumnsMeasure: CompletedWorkerMeasure;
 }
 
 interface CompletedWorkerMeasure {
@@ -50,33 +49,11 @@ interface CompletedWorkerMeasure {
 }
 
 // The small test target forces full and partial flushes with a tiny fixture.
-// Vite replaces MODE at build time, so production Workers use one ~8 MiB block.
-const ROW_MAJOR_BLOCK_TARGET_BYTES = import.meta.env.MODE === "test" ? 64 : 8 * 1024 * 1024;
+// Larger coding blocks amortize the per-column index and dictionary.
+const BLOCK_TARGET_BYTES = import.meta.env.MODE === "test" ? 64 : ZERO_MIN_BYTES;
+const CODEC_BLOCK_TARGET_BYTES = import.meta.env.MODE === "test" ? 256 : 32 * 1024 * 1024;
 
 let activeParseRequest: ParseWorkerRequest | null = null;
-
-class WorkerParseFailure extends Error {
-  readonly code: WorkerErrorCode;
-
-  constructor(code: WorkerErrorCode, message: string) {
-    super(message);
-    this.name = "WorkerParseFailure";
-    this.code = code;
-  }
-}
-
-const readChunk = async (
-  reader: ReadableStreamDefaultReader<Uint8Array<ArrayBuffer>>,
-): Promise<ReadableStreamReadResult<Uint8Array<ArrayBuffer>>> => {
-  try {
-    return await reader.read();
-  } catch (error) {
-    throw new WorkerParseFailure(
-      "read-failed",
-      error instanceof Error ? error.message : "Failed to read CSV file",
-    );
-  }
-};
 
 const concatenateHeaderChunks = (
   chunks: readonly Uint8Array<ArrayBuffer>[],
@@ -117,7 +94,7 @@ const sha256Hex = async (bytes: Uint8Array<ArrayBuffer>): Promise<HeaderSha256> 
 const readRawCsvHeader = async (
   file: File,
   onRead?: (bytesRead: number) => void,
-): Promise<RawCsvHeader> => {
+): Promise<Uint8Array<ArrayBuffer>> => {
   const reader = file.stream().getReader();
   const chunks: Uint8Array<ArrayBuffer>[] = [];
   let headerByteLength = 0;
@@ -141,7 +118,7 @@ const readRawCsvHeader = async (
     const newlineIndex = value.indexOf(10);
 
     if (newlineIndex !== -1) {
-      const finalChunk = value.slice(0, newlineIndex);
+      const finalChunk = value.subarray(0, newlineIndex);
       chunks.push(finalChunk);
       headerByteLength += finalChunk.byteLength;
       void reader.cancel();
@@ -153,12 +130,12 @@ const readRawCsvHeader = async (
   }
 
   if (headerByteLength === 0) {
+    if (file.size > 0) throw new WorkerParseFailure("invalid-header", "Blank first line");
     throw new WorkerParseFailure("empty-file", "Empty CSV file");
   }
 
-  const bytes = concatenateHeaderChunks(chunks, headerByteLength);
-  chunks.length = 0;
-  return { bytes, sha256: await sha256Hex(bytes) };
+  if (chunks.length === 1 && chunks[0]) return chunks[0];
+  return concatenateHeaderChunks(chunks, headerByteLength);
 };
 
 const findKnownSchema = (
@@ -170,187 +147,31 @@ const findKnownSchema = (
       schema.layout === METRIC_SCHEMA_LAYOUT &&
       schema.headerSha256 === headerSha256 &&
       Number.isSafeInteger(schema.fieldCount) &&
-      schema.fieldCount >= 0,
+      schema.fieldCount > 0,
   );
 
 const resolveCsvHeader = async (
-  file: File,
+  bytes: Uint8Array<ArrayBuffer>,
   knownSchemas: readonly KnownMetricSchema[],
-  onRead?: (bytesRead: number) => void,
 ): Promise<ResolvedCsvHeader> => {
-  const { bytes, sha256: headerSha256 } = await readRawCsvHeader(file, onRead);
-  const knownSchema = findKnownSchema(knownSchemas, headerSha256);
-  if (knownSchema !== undefined) {
-    return { fields: null, headerSha256, knownSchema };
+  const decode = () => {
+    const line = new TextDecoder().decode(bytes);
+    return line ? parseCsvHeaderLine(line) : [];
+  };
+  const digest = sha256Hex(bytes);
+  if (knownSchemas.length) {
+    // A cache hit skips both UTF-8 decoding and tree construction.
+    const headerSha256 = await digest;
+    const knownSchema = findKnownSchema(knownSchemas, headerSha256);
+    return { fields: knownSchema ? null : decode(), headerSha256, knownSchema };
   }
 
-  const fields = parseCsvHeaderLine(new TextDecoder().decode(bytes));
+  // On the first import we can decode while Web Crypto hashes the raw bytes.
+  const [headerSha256, fields] = await Promise.all([digest, Promise.resolve().then(decode)]);
   return { fields, headerSha256, knownSchema: undefined };
 };
 
-const countCsvCells = (line: string): number => {
-  let cellCount = 1;
-  for (let index = 0; index < line.length; index += 1) {
-    if (line.charCodeAt(index) !== 44) continue;
-    cellCount += 1;
-  }
-  return cellCount;
-};
-
-type FlatMetricSchemaTransfer = Extract<ParsedMetricSchemaTransfer, { readonly type: "flat" }>;
-
-const flattenMetricSchema = (
-  fields: readonly string[],
-  fieldTree: TreeNode,
-  headerSha256: HeaderSha256,
-): FlatMetricSchemaTransfer => {
-  // Field names and paths are already ordered, and paths are effectively unique. Avoid hashing
-  // every long field/path through one Map; only short node ids benefit enough from interning to
-  // justify the lookup cost.
-  const strings = [...fields];
-  const fieldStringIndexes = fields.map((_field, index) => index);
-  const nodeIdStringIndexesByValue = new Map<string, number>();
-  const internNodeId = (value: string): number => {
-    const existing = nodeIdStringIndexesByValue.get(value);
-    if (existing !== undefined) return existing;
-    const index = strings.length;
-    strings.push(value);
-    nodeIdStringIndexesByValue.set(value, index);
-    return index;
-  };
-
-  const nodes: TreeNode[] = [];
-  const parentIndexes: number[] = [];
-  const pending: Array<{ readonly node: TreeNode; readonly parent: number }> = [
-    { node: fieldTree, parent: -1 },
-  ];
-  while (pending.length > 0) {
-    const entry = pending.pop();
-    if (entry === undefined) break;
-    const nodeIndex = nodes.length;
-    nodes.push(entry.node);
-    parentIndexes.push(entry.parent);
-    for (let childIndex = entry.node.children.length - 1; childIndex >= 0; childIndex -= 1) {
-      const child = entry.node.children[childIndex];
-      if (child !== undefined) pending.push({ node: child, parent: nodeIndex });
-    }
-  }
-
-  const nodeIdStringIndexes = new Uint32Array(nodes.length);
-  const nodePathStringIndexes = new Uint32Array(nodes.length);
-  const nodeFieldIndexes = new Int32Array(nodes.length);
-  for (let index = 0; index < nodes.length; index += 1) {
-    const node = nodes[index];
-    if (node === undefined) {
-      throw new WorkerParseFailure("worker-failed", "Metric schema tree contains a missing node");
-    }
-    nodeIdStringIndexes[index] = internNodeId(node.id);
-    nodePathStringIndexes[index] = strings.length;
-    strings.push(node.path);
-    nodeFieldIndexes[index] = node.field_index;
-  }
-
-  let serializedStrings: string;
-  try {
-    serializedStrings = JSON.stringify(strings);
-  } catch (error) {
-    throw new WorkerParseFailure(
-      "worker-failed",
-      error instanceof Error ? error.message : "Metric schema string table could not be serialized",
-    );
-  }
-  const finalStringBytes = new TextEncoder().encode(serializedStrings);
-
-  const toBuffer = (value: Uint8Array | Uint32Array | Int32Array): ArrayBuffer => {
-    if (!(value.buffer instanceof ArrayBuffer)) {
-      throw new WorkerParseFailure("worker-failed", "Metric schema buffer is not transferable");
-    }
-    return value.buffer;
-  };
-  return {
-    type: "flat",
-    layout: METRIC_SCHEMA_LAYOUT,
-    transferLayout: METRIC_SCHEMA_TRANSFER_LAYOUT,
-    headerSha256,
-    fieldCount: fields.length,
-    stringBytes: toBuffer(finalStringBytes),
-    fieldStringIndexes: toBuffer(new Uint32Array(fieldStringIndexes)),
-    nodeIdStringIndexes: toBuffer(nodeIdStringIndexes),
-    nodePathStringIndexes: toBuffer(nodePathStringIndexes),
-    nodeFieldIndexes: toBuffer(nodeFieldIndexes),
-    nodeParentIndexes: toBuffer(new Int32Array(parentIndexes)),
-  };
-};
-
-const visitCsvDataLines = async (
-  file: File,
-  onLine: (line: string, isFirstDataLine: boolean) => void,
-  onProgress?: (percent: number) => void,
-): Promise<void> => {
-  const reader = file.stream().getReader();
-  const decoder = new TextDecoder();
-  let buffer = "";
-  let firstLineSkipped = false;
-  let dataLineCount = 0;
-  let loaded = 0;
-  const total = file.size;
-
-  let done = false;
-  while (!done) {
-    const readResult = await readChunk(reader);
-    if (readResult.done) {
-      done = true;
-      continue;
-    }
-
-    const value = readResult.value;
-    if (value === undefined) {
-      throw new WorkerParseFailure("read-failed", "CSV stream returned no data");
-    }
-    loaded += value.length;
-    if (total > 0) onProgress?.((loaded / total) * 100);
-    buffer += decoder.decode(value, { stream: true });
-
-    const lines = buffer.split("\n");
-    buffer = lines.pop() ?? "";
-    for (const line of lines) {
-      if (!firstLineSkipped) {
-        firstLineSkipped = true;
-        continue;
-      }
-      onLine(line, dataLineCount === 0);
-      dataLineCount += 1;
-    }
-  }
-
-  if (buffer.length > 0 && firstLineSkipped) {
-    onLine(buffer, dataLineCount === 0);
-  }
-};
-
-const scanCsvDataDimensions = async (
-  file: File,
-  onProgress?: (percent: number) => void,
-): Promise<CsvDataDimensions> => {
-  let rowCount = 0;
-  let columnCount = 0;
-
-  await visitCsvDataLines(
-    file,
-    (line, isFirstDataLine) => {
-      if (isFirstDataLine) columnCount = countCsvCells(line);
-      if (rowCount === Number.MAX_SAFE_INTEGER) {
-        throw new WorkerParseFailure("worker-failed", "CSV row count exceeds the safe limit");
-      }
-      rowCount += 1;
-    },
-    onProgress,
-  );
-
-  return { rowCount, columnCount };
-};
-
-const numericValueCountFor = ({ columnCount, rowCount }: CsvDataDimensions): number => {
+const validateNumericDimensions = ({ columnCount, rowCount }: CsvDataDimensions): void => {
   const numericColumnCount = Math.max(0, columnCount - 1);
   if (
     numericColumnCount > 0 &&
@@ -363,216 +184,240 @@ const numericValueCountFor = ({ columnCount, rowCount }: CsvDataDimensions): num
   if (numericValueCount > Math.floor(Number.MAX_SAFE_INTEGER / Float64Array.BYTES_PER_ELEMENT)) {
     throw new WorkerParseFailure("worker-failed", "CSV numeric buffer size exceeds the safe limit");
   }
-  return numericValueCount;
 };
 
-const sliceCsvDataCell = (line: string, start: number, end: number): string =>
-  end - start > 2 ? line.slice(start + 1, end - 1) : "";
-
-const copyCsvDataCell = (line: string, start: number, end: number): string => {
-  // V8 can retain the complete raw row behind a stored sliced string.
-  return sliceCsvDataCell(line, start, end).split("").join("");
-};
-
-const MAX_EXACT_FAST_DECIMAL_DIGITS = 15;
-
-const parseNumericCsvDataCell = (line: string, start: number, end: number): number => {
-  const valueStart = start + 1;
-  const valueEnd = end - 1;
-  if (valueStart >= valueEnd) return Number.NaN;
-
-  let index = valueStart;
-  let negative = false;
-  const signCode = line.charCodeAt(index);
-  if (signCode === 43 || signCode === 45) {
-    negative = signCode === 45;
-    index += 1;
-  }
-
-  let digitCount = 0;
-  let fractionalDigitCount = 0;
-  let mantissa = 0;
-  let sawDecimalPoint = false;
-  for (; index < valueEnd; index += 1) {
-    const code = line.charCodeAt(index);
-    if (code >= 48 && code <= 57) {
-      digitCount += 1;
-      if (digitCount > MAX_EXACT_FAST_DECIMAL_DIGITS) {
-        return parseNumericMetricValue(sliceCsvDataCell(line, start, end));
-      }
-      mantissa = mantissa * 10 + code - 48;
-      if (sawDecimalPoint) fractionalDigitCount += 1;
-      continue;
+// Same column layout as the Rust parser, including the final partial block.
+const createByteBlock = (bytes: number, width: number, stride: number) => ({
+  stride,
+  input: new Uint8Array(bytes),
+  values: new Float64Array(stride * width),
+  active: new Uint8Array(width),
+  takeValues() {
+    const values = this.values;
+    this.values = new Float64Array(values.length);
+    return values;
+  },
+  reserveInput(length: number) {
+    const next = new Uint8Array(Math.max(length, this.input.length * 2));
+    next.set(this.input);
+    this.input = next;
+  },
+  newline(start: number, end: number) {
+    const lf = this.input.subarray(0, end).indexOf(10, start);
+    return lf === -1 ? end : lf;
+  },
+  expandColumns(rows: number) {
+    const values = new Float64Array(rows * width);
+    for (let c = 0; c < width; c++) {
+      values.set(this.values.subarray(c * this.stride, (c + 1) * this.stride), c * rows);
     }
-    if (code === 46 && !sawDecimalPoint) {
-      sawDecimalPoint = true;
-      continue;
-    }
+    this.values = values;
+    this.stride = rows;
+  },
+});
 
-    // Preserve Number.parseFloat prefix, whitespace, exponent and Infinity semantics
-    // for uncommon values while keeping normal esxtop decimals allocation-free.
-    return parseNumericMetricValue(sliceCsvDataCell(line, start, end));
-  }
-
-  if (digitCount === 0) return Number.NaN;
-  const magnitude = mantissa / 10 ** fractionalDigitCount;
-  return negative ? -magnitude : magnitude;
-};
-
-const createTimestamps = (rowCount: number): string[] => {
-  const timestamps: string[] = [];
-  timestamps.length = rowCount;
-  return timestamps;
-};
-
-const createBuiltStore = (
-  dimensions: CsvDataDimensions,
-  timestamps: string[],
-  numericValues: Float64Array,
-): Pick<BuiltColumnStore, "numericBuffer" | "store"> => {
-  const numericBuffer = numericValues.buffer;
-  if (!(numericBuffer instanceof ArrayBuffer)) {
-    throw new WorkerParseFailure(
-      "worker-failed",
-      "Parser column store must use a transferable ArrayBuffer",
-    );
-  }
-
-  return {
-    numericBuffer,
-    store: {
-      layout: METRIC_COLUMN_STORE_LAYOUT,
-      ...dimensions,
-      timestamps,
-      numericBuffer,
-    },
-  };
-};
-
-const rowsPerRowMajorBlock = (numericColumnCount: number): number =>
-  Math.max(
-    1,
-    Math.floor(
-      ROW_MAJOR_BLOCK_TARGET_BYTES /
-        Float64Array.BYTES_PER_ELEMENT /
-        Math.max(1, numericColumnCount),
-    ),
-  );
-
-const buildColumnStore = async (
-  file: File,
-  onProgress?: (percent: number) => void,
+export const buildColumnStore = async (
+  body: Blob,
+  options: CsvImportOptions,
+  onProgress: (percent: number) => void,
+  range?: BodyRange,
 ): Promise<BuiltColumnStore> => {
-  const parseRowsStartedAtMs = performance.now();
-  const dimensions = await scanCsvDataDimensions(file, (percent) => {
-    onProgress?.(percent / 2);
-  });
-  const parseRowsMeasure = {
-    startedAtMs: parseRowsStartedAtMs,
-    durationMs: performance.now() - parseRowsStartedAtMs,
-  };
+  const start = performance.now();
+  const { compression: requested, blockSizeMiB } = options;
+  const timestamps: string[] = [];
+  let columns = createStreamColumns(0, requested);
+  const selected = __ESXTOP_CSV_PARSER__ === "wasm" ? options.parser : __ESXTOP_CSV_PARSER__;
+  let parser: "js" | "bytes" | "wasm" = selected;
+  let outputMs = 0;
+  let numericMs = 0;
+  let wasmBytes = 0;
+  let wasmPackedBlocks = 0;
+  let scratchBytes = 0;
+  let startedAtMs = start;
 
-  const buildColumnsStartedAtMs = performance.now();
-  const { columnCount, rowCount } = dimensions;
-  const numericColumnCount = Math.max(0, columnCount - 1);
-  const numericValueCount = numericValueCountFor(dimensions);
-  const timestamps = createTimestamps(rowCount);
-  const numericValues = new Float64Array(numericValueCount);
-  const scratchRowCapacity = Math.min(rowCount, rowsPerRowMajorBlock(numericColumnCount));
-  const scratchValues = new Float64Array(scratchRowCapacity * numericColumnCount);
-
-  let rowIndex = 0;
-  let scratchStartRow = 0;
-  let scratchRowCount = 0;
-  const flushScratchBlock = (): void => {
-    if (scratchRowCount === 0) return;
-
-    for (
-      let numericColumnIndex = 0;
-      numericColumnIndex < numericColumnCount;
-      numericColumnIndex += 1
-    ) {
-      const targetColumnOffset = numericColumnIndex * rowCount + scratchStartRow;
-      let scratchIndex = numericColumnIndex;
-      for (let scratchRowIndex = 0; scratchRowIndex < scratchRowCount; scratchRowIndex += 1) {
-        numericValues[targetColumnOffset + scratchRowIndex] = scratchValues[scratchIndex] as number;
-        scratchIndex += numericColumnCount;
-      }
+  const begin = (rowWidth: number, length: number) => {
+    startedAtMs = performance.now();
+    // Both parts inherit the first data row's width, even when the first
+    // row after the split is short. Use one whole-file compression estimate.
+    const tail = range && "firstRow" in range ? range : undefined;
+    const first = tail?.firstRow ?? { width: rowWidth, length };
+    const width = first.width;
+    const total = tail?.totalBytes ?? body.size;
+    const estimate = total / (first.length + 1);
+    const mode = selectCompression(requested, estimate * width * 8);
+    let endOffset = body.size;
+    if (range && "cut" in range) {
+      // Zero packing needs one slot map spanning the entire capture.
+      if (
+        mode !== "zero" &&
+        (mode !== "off" || requested === "off" || options.parallelism === "on") &&
+        width > 0 &&
+        range.cut > length + 1
+      )
+        endOffset = range.cut;
+      range.onFirstRow({ ...first, cut: endOffset });
     }
-    scratchStartRow += scratchRowCount;
-    scratchRowCount = 0;
-  };
-
-  if (rowCount > 0) {
-    await visitCsvDataLines(
-      file,
-      (line, isFirstDataLine) => {
-        if (rowIndex >= rowCount) {
-          throw new WorkerParseFailure("worker-failed", "CSV row count changed during parsing");
-        }
-        const lineEnd = line.endsWith("\r") ? line.length - 1 : line.length;
-        const timestampEnd = line.indexOf(",");
-        const normalizedTimestampEnd = timestampEnd === -1 ? lineEnd : timestampEnd;
-        timestamps[rowIndex] = copyCsvDataCell(line, 0, normalizedTimestampEnd);
-
-        const scratchRowOffset = scratchRowCount * numericColumnCount;
-        let cellStart = normalizedTimestampEnd + 1;
-        let retainedColumnCount = 1;
-        let hasExtraCells = false;
-        for (let columnIndex = 1; columnIndex <= numericColumnCount; columnIndex += 1) {
-          const numericColumnIndex = columnIndex - 1;
-          const commaIndex = line.indexOf(",", cellStart);
-          const cellEnd = commaIndex === -1 ? lineEnd : commaIndex;
-          scratchValues[scratchRowOffset + numericColumnIndex] = parseNumericCsvDataCell(
-            line,
-            cellStart,
-            cellEnd,
-          );
-          retainedColumnCount += 1;
-          if (commaIndex !== -1 && columnIndex === numericColumnCount) {
-            hasExtraCells = true;
-            break;
-          }
-          if (commaIndex === -1) break;
-          cellStart = cellEnd + 1;
-        }
-        if (isFirstDataLine && (hasExtraCells || retainedColumnCount !== columnCount)) {
-          throw new WorkerParseFailure("worker-failed", "CSV column count changed during parsing");
-        }
-        for (
-          let numericColumnIndex = Math.max(0, retainedColumnCount - 1);
-          numericColumnIndex < numericColumnCount;
-          numericColumnIndex += 1
-        ) {
-          scratchValues[scratchRowOffset + numericColumnIndex] = Number.NaN;
-        }
-        rowIndex += 1;
-        scratchRowCount += 1;
-        if (scratchRowCount === scratchRowCapacity) flushScratchBlock();
-      },
-      (percent) => {
-        onProgress?.(50 + percent / 2);
-      },
+    columns = createStreamColumns(
+      width,
+      requested,
+      total !== endOffset && mode !== "zero" ? mode : undefined,
     );
-  } else {
-    onProgress?.(100);
-  }
-  flushScratchBlock();
-
-  if (rowIndex !== rowCount || scratchStartRow !== rowCount) {
-    throw new WorkerParseFailure("worker-failed", "CSV row count changed during parsing");
-  }
-
-  const builtStore = createBuiltStore(dimensions, timestamps, numericValues);
-  const buildColumnsMeasure = {
-    startedAtMs: buildColumnsStartedAtMs,
-    durationMs: performance.now() - buildColumnsStartedAtMs,
+    const rowsFor = (bytes: number) => {
+      const rows = Math.min(
+        MAX_BLOCK_ROWS,
+        Math.max(1, Math.floor(bytes / 8 / Math.max(width, 1))),
+      );
+      // Shift long strides that are multiples of 1 KiB by one cache line
+      // to spread a row's writes across more cache sets.
+      return rows >= 256 && rows % 128 === 0 ? rows - 8 : rows;
+    };
+    const advanced = mode !== "zero" && mode !== "off";
+    const adaptive = blockSizeMiB === "auto" && requested === "auto" && advanced;
+    const fullStride = rowsFor(
+      blockSizeMiB === "auto" ? CODEC_BLOCK_TARGET_BYTES : blockSizeMiB * 1024 * 1024,
+    );
+    // A size is a per-worker target. Avoid allocating a full block for a
+    // short capture, even with compression forced on. An underestimate
+    // only affects the first allocation, never how many rows we read.
+    const fixed = blockSizeMiB !== "auto" || (advanced && !adaptive);
+    const expectedRows = Math.max(1, Math.ceil(endOffset / (first.length + 1)));
+    const initialRows = rowsFor(BLOCK_TARGET_BYTES);
+    const denseRows = Math.min(initialRows, Math.max(8, rowsFor(BLOCK_TARGET_BYTES / 2)));
+    const stride = Math.min(
+      expectedRows,
+      fixed ? fullStride : adaptive || requested === "off" ? denseRows : initialRows,
+    );
+    // Keep space for the next read and a partial row. Longer rows grow on demand.
+    const bytes = Math.min(body.size, CHUNK_BYTES + Math.ceil(length * 1.4));
+    const wasm = selected === "wasm" ? initializeWasmParser(bytes, width, stride) : null;
+    if (selected === "wasm" && !wasm) parser = "bytes";
+    console.info(`[esxtop:csv] Reading metric columns with parser=${parser}`);
+    const scratch = wasm ?? createByteBlock(bytes, width, stride);
+    let count = 0;
+    const append = (timestamp: string, position: number) => {
+      timestamps.push(timestamp);
+      count++;
+      if (count !== scratch.stride && position !== endOffset) return;
+      validateNumericDimensions({ rowCount: timestamps.length, columnCount: width + 1 });
+      const before = import.meta.env.VITE_ESXTOP_PERF === "1" ? performance.now() : 0;
+      if (
+        position < endOffset &&
+        count < fullStride &&
+        (fixed ||
+          (adaptive &&
+            timestamps.length === stride &&
+            sampleBlockMode(scratch.values, count, scratch.active, mode, stride) !== "off"))
+      ) {
+        // A long first row can underestimate the range. Grow towards the
+        // target using observed rows instead of jumping straight to it.
+        const nextRows = fixed
+          ? Math.min(fullStride, Math.max(2 * count, Math.ceil((endOffset / position) * count)))
+          : fullStride;
+        scratch.expandColumns(nextRows);
+      } else {
+        columns.push(scratch, count, position, endOffset);
+        count = 0;
+      }
+      if (import.meta.env.VITE_ESXTOP_PERF === "1") outputMs += performance.now() - before;
+      wasmPackedBlocks = wasm?.packedBlocks ?? 0;
+      const indexBytes = wasmPackedBlocks ? width * Uint32Array.BYTES_PER_ELEMENT : 0;
+      scratchBytes =
+        scratch.input.byteLength +
+        scratch.values.byteLength +
+        scratch.active.byteLength +
+        indexBytes;
+      wasmBytes = wasm?.values.buffer.byteLength ?? 0;
+    };
+    return {
+      endOffset,
+      get input() {
+        return scratch.input;
+      },
+      reserveInput(size: number) {
+        scratch.reserveInput(size);
+      },
+      newline: scratch.newline.bind(scratch),
+      parse(offset: number, size: number, position: number) {
+        const before = import.meta.env.VITE_ESXTOP_PERF === "1" ? performance.now() : 0;
+        const stamp = wasm
+          ? wasm.parseRow(size, count, offset)
+          : parseByteRow(
+              scratch.input.subarray(offset, offset + size),
+              scratch.values,
+              count,
+              scratch.active,
+              scratch.stride,
+            );
+        if (import.meta.env.VITE_ESXTOP_PERF === "1") numericMs += performance.now() - before;
+        append(stamp, position);
+      },
+    };
   };
 
+  const input = await streamByteRows(body, begin, onProgress);
+  if (!body.size) onProgress(100);
+  const { store, ...stats } = columns.finish(timestamps);
   return {
-    ...builtStore,
-    parseRowsMeasure,
-    buildColumnsMeasure,
+    store,
+    csv: {
+      parser,
+      ...stats,
+      ...input,
+      numericMs,
+      outputMs,
+      wasmBytes,
+      wasmPackedBlocks,
+      scratchBytes,
+    },
+    parseRowsMeasure: { startedAtMs: start, durationMs: startedAtMs - start },
+    buildColumnsMeasure: { startedAtMs, durationMs: performance.now() - startedAtMs },
+  };
+};
+
+const joinRanges = (
+  first: BuiltColumnStore,
+  second: BuiltColumnStore,
+  requested: CompressionMode,
+): BuiltColumnStore => {
+  const a = first.csv;
+  const b = second.csv;
+  if (!a.compression || a.compression !== b.compression)
+    throw new WorkerParseFailure("worker-failed", "Inconsistent CSV compression");
+  const width = first.store.columnCount - 1;
+  validateNumericDimensions({
+    columnCount: width + 1,
+    rowCount: first.store.rowCount + second.store.rowCount,
+  });
+  const columns = createStreamColumns(width, requested);
+  const started = performance.now();
+  columns.join(first.store, second.store, a.compression);
+  const { store, ...stats } = columns.finish(
+    first.store.timestamps.concat(second.store.timestamps),
+  );
+  const end = performance.now();
+  return {
+    store,
+    csv: {
+      parser: a.parser === b.parser ? a.parser : "bytes",
+      ...stats,
+      readMs: (a.readMs ?? 0) + (b.readMs ?? 0),
+      newlineMs: (a.newlineMs ?? 0) + (b.newlineMs ?? 0),
+      inputMs: a.inputMs + b.inputMs,
+      inputBytes: a.inputBytes + b.inputBytes,
+      numericMs: (a.numericMs ?? 0) + (b.numericMs ?? 0),
+      outputMs: (a.outputMs ?? 0) + (b.outputMs ?? 0) + end - started,
+      outputWriteBytes:
+        (a.outputWriteBytes ?? 0) + (b.outputWriteBytes ?? 0) + stats.outputWriteBytes,
+      wasmBytes: a.wasmBytes + b.wasmBytes,
+      wasmPackedBlocks: (a.wasmPackedBlocks ?? 0) + (b.wasmPackedBlocks ?? 0),
+      scratchBytes: a.scratchBytes + b.scratchBytes,
+      parallelism: 2,
+    },
+    parseRowsMeasure: first.parseRowsMeasure,
+    buildColumnsMeasure: {
+      startedAtMs: first.buildColumnsMeasure.startedAtMs,
+      durationMs: end - first.buildColumnsMeasure.startedAtMs,
+    },
   };
 };
 
@@ -612,6 +457,7 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
     );
   };
 
+  let background: Awaited<ReturnType<typeof startBodyWorker>>;
   try {
     emitProgress({
       type: "progress",
@@ -626,23 +472,28 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
       },
     });
     const headerStartedAtMs = performance.now();
+    const header = await readRawCsvHeader(file, (bytesRead) => {
+      emitProgress({
+        type: "progress",
+        requestId,
+        sessionId,
+        event: {
+          fileName: file.name,
+          stage: "read-header",
+          message: `Loading header from ${file.name}`,
+          bytesRead,
+          totalBytes: file.size,
+        },
+      });
+    });
+    const dataOffset = Math.min(header.byteLength + 1, file.size);
+    const { options } = request;
+    if (shouldStartBodyWorker(header.byteLength, file.size - dataOffset, options)) {
+      background = await startBodyWorker(file.slice(dataOffset), options);
+    }
     const { fields, headerSha256, knownSchema } = await resolveCsvHeader(
-      file,
+      header,
       request.knownSchemas,
-      (bytesRead) => {
-        emitProgress({
-          type: "progress",
-          requestId,
-          sessionId,
-          event: {
-            fileName: file.name,
-            stage: "read-header",
-            message: `Loading header from ${file.name}`,
-            bytesRead,
-            totalBytes: file.size,
-          },
-        });
-      },
     );
     emitMeasure("worker.readHeader", headerStartedAtMs, {
       fileName: file.name,
@@ -656,6 +507,9 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
       if (fields === null) {
         throw new WorkerParseFailure("worker-failed", "Parser header fields are unavailable");
       }
+      if (fields.length === 0) {
+        throw new WorkerParseFailure("invalid-header", "Expected column names in the CSV header.");
+      }
       emitProgress({
         type: "progress",
         requestId,
@@ -668,7 +522,7 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
         },
       });
       const treeStartedAtMs = performance.now();
-      const fieldTree = computeEsxtopFieldTree(fields, (percent) => {
+      const index = buildEsxtopTreeIndex(fields, (percent) => {
         emitProgress({
           type: "progress",
           requestId,
@@ -695,9 +549,20 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
               layout: METRIC_SCHEMA_LAYOUT,
               headerSha256,
               fields,
-              fieldTree,
+              fieldTree: materializeEsxtopTree(index, fieldCount),
             }
-          : flattenMetricSchema(fields, fieldTree, headerSha256);
+          : {
+              type: "flat",
+              layout: METRIC_SCHEMA_LAYOUT,
+              transferLayout: METRIC_SCHEMA_TRANSFER_LAYOUT,
+              headerSha256,
+              fieldCount,
+              fieldParts: index.fieldParts.buffer,
+              stringBytes: new TextEncoder().encode(JSON.stringify(index.ids)).buffer,
+              nodeIdStringIndexes: index.nodeIdStringIndexes.buffer,
+              nodeFieldIndexes: index.nodeFieldIndexes.buffer,
+              nodeParentIndexes: index.nodeParentIndexes.buffer,
+            };
       if (schema.type === "flat") {
         emitMeasure("worker.prepareSchemaTransfer", schemaTransferStartedAtMs, {
           fileName: file.name,
@@ -737,22 +602,25 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
       },
     });
 
-    const { buildColumnsMeasure, numericBuffer, parseRowsMeasure, store } = await buildColumnStore(
-      file,
-      (percent) => {
-        emitProgress({
-          type: "progress",
-          requestId,
-          sessionId,
-          event: {
-            fileName: file.name,
-            stage: "parse-data",
-            message: `Building metric columns from ${file.name}`,
-            percent,
-          },
-        });
-      },
-    );
+    const onProgress = (percent: number) => {
+      emitProgress({
+        type: "progress",
+        requestId,
+        sessionId,
+        event: {
+          fileName: file.name,
+          stage: "parse-data",
+          message: `Building metric columns from ${file.name}`,
+          percent,
+        },
+      });
+    };
+    const [first, second] = background
+      ? await background.finish(onProgress, buildColumnStore)
+      : [await buildColumnStore(file.slice(dataOffset), options, onProgress)];
+    const { buildColumnsMeasure, parseRowsMeasure, store, csv } = second
+      ? joinRanges(first, second, options.compression)
+      : first;
     emitCompletedMeasure("worker.parseRows", parseRowsMeasure, {
       fileName: file.name,
       fileSizeBytes: file.size,
@@ -760,6 +628,7 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
       fieldCount,
     });
     emitCompletedMeasure("worker.buildColumns", buildColumnsMeasure, {
+      ...(import.meta.env.VITE_ESXTOP_PERF === "1" ? { csv } : {}),
       fileName: file.name,
       fileSizeBytes: file.size,
       rowCount: store.rowCount,
@@ -767,7 +636,11 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
     });
 
     const transferStartedAtMs = performance.now();
-    const transferredNumericBytes = numericBuffer.byteLength;
+    const numericBuffers = columnBuffers(store);
+    const transferredNumericBytes = numericBuffers.reduce(
+      (sum, buffer) => sum + buffer.byteLength,
+      0,
+    );
     emitMeasure("worker.prepareTransfer", transferStartedAtMs, {
       fileName: file.name,
       fileSizeBytes: file.size,
@@ -789,18 +662,18 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
       },
     };
     const transfer = [
-      ...(numericBuffer.byteLength === 0 ? [] : [numericBuffer]),
+      ...numericBuffers.filter((buffer) => buffer.byteLength > 0),
       ...(schema.type === "flat"
         ? [
             schema.stringBytes,
-            schema.fieldStringIndexes,
+            schema.fieldParts,
             schema.nodeIdStringIndexes,
-            schema.nodePathStringIndexes,
             schema.nodeFieldIndexes,
             schema.nodeParentIndexes,
           ]
         : []),
     ];
+    console.info(`[esxtop:csv] Parsed ${store.rowCount} rows with parser=${csv.parser}`);
     self.postMessage(response, { transfer });
   } catch (error) {
     const code = error instanceof WorkerParseFailure ? error.code : "worker-failed";
@@ -810,19 +683,28 @@ const parseFile = async (request: ParseWorkerRequest): Promise<void> => {
         type: "error",
         requestId,
         sessionId,
-        error: { code, message, fileName: file.name },
+        error: {
+          code,
+          message,
+          fileName: file.name,
+          ...(error instanceof Error && error.stack ? { workerStack: error.stack } : {}),
+        },
       });
     } catch {
       // The Worker is closed below even if its terminal error cannot be posted.
     }
   } finally {
+    background?.terminate();
     self.close();
   }
 };
 
-self.onmessage = (event: MessageEvent<ParseWorkerCommand>): void => {
+self.onmessage = (event: MessageEvent<ParseWorkerCommand | BodyRequest>): void => {
   const commandType = event.data.type;
   switch (commandType) {
+    case "body":
+      void runBodyWorker(event.data, buildColumnStore);
+      return;
     case "parse": {
       if (activeParseRequest !== null) {
         self.postMessage({

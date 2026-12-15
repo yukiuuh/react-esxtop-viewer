@@ -15,7 +15,12 @@ import { Dataset, DatasetId } from "./models/dataset";
 import { ClarityIcons, blockIcon, blocksGroupIcon, folderIcon } from "@cds/core/icon";
 import { CdsIcon } from "@cds/react/icon";
 import { recordPerfDuration } from "./perf/collector";
-import { createMetricSelection, datasetTreeRowKey, isSameMetricSelection } from "./metricSelection";
+import {
+  createMetricSelection,
+  datasetTreeRowKey,
+  isSameMetricSelection,
+  retainExpandedRows,
+} from "./metricSelection";
 import type { MetricSelection } from "./metricSelection";
 import {
   buildMetricBrowserRows,
@@ -27,14 +32,13 @@ import { bindMetricRowEvents } from "./metricRowEvents";
 ClarityIcons.addIcons(blockIcon, blocksGroupIcon, folderIcon);
 
 type Props = {
-  loading?: boolean;
   datasets?: Dataset[];
-  resetKey?: string;
   selection?: MetricSelection | null;
   onSelectedChange?: (node: TreeNode, datasetId: DatasetId) => void;
 };
 
 export interface MultiFileMetricBrowserHandle {
+  expandTo(datasetId: DatasetId, path: string): void;
   expandAll(): boolean;
   rowCount(): number;
 }
@@ -93,6 +97,9 @@ const MetricTreeRow = memo((props: MetricTreeRowProps) => {
   return (
     <CdsTreeItem
       ref={elementRef}
+      aria-level={row.depth + 1}
+      aria-posinset={row.position}
+      aria-setsize={row.siblings}
       data-testid="metric-row"
       data-row-id={row.id}
       data-node-path={row.node.path}
@@ -106,9 +113,11 @@ const MetricTreeRow = memo((props: MetricTreeRowProps) => {
         top: 0,
         left: 0,
         width: "100%",
+        boxSizing: "border-box",
+        containerType: "inline-size",
         height: `${height}px`,
         transform: `translateY(${start}px)`,
-        paddingLeft: `${row.depth * 1.2}rem`,
+        paddingInlineStart: `clamp(0px, ${row.depth * 1.2}rem, 100% - 7rem)`,
         cursor: row.isSelectable ? "pointer" : "default",
       }}
     >
@@ -121,7 +130,10 @@ const MetricTreeRow = memo((props: MetricTreeRowProps) => {
               : "blocks-group"
         }
       />
-      {row.node.id}
+      {/* Leave space for Clarity's expander, icon and gaps so the item stays one row tall. */}
+      <span cds-text="truncate" title={row.node.id} style={{ maxWidth: "calc(100cqi - 4.6rem)" }}>
+        {row.node.id}
+      </span>
     </CdsTreeItem>
   );
 });
@@ -129,14 +141,18 @@ const MetricTreeRow = memo((props: MetricTreeRowProps) => {
 MetricTreeRow.displayName = "MetricTreeRow";
 
 const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((props, ref) => {
-  const { loading, datasets, resetKey, selection = null, onSelectedChange } = props;
+  const { datasets, selection = null, onSelectedChange } = props;
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
   const onSelectedChangeRef = useRef<Props["onSelectedChange"]>(onSelectedChange);
   onSelectedChangeRef.current = onSelectedChange;
 
   useEffect(() => {
-    setExpandedNodes(new Set());
-  }, [resetKey]);
+    if (!expandedNodes.size) return;
+    const ids = new Set(datasets?.map((d) => d.source.id));
+    const next = retainExpandedRows(expandedNodes, ids);
+    // A queued updater closure can retain the previous render's datasets.
+    if (next !== expandedNodes) setExpandedNodes(next);
+  }, [datasets, expandedNodes]);
 
   const flatRows = useMemo(() => {
     const startedAtMs = performance.now();
@@ -150,13 +166,23 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
   const rowVirtualizer = useVirtualizer({
     count: flatRows.length,
     getScrollElement: () => parentRef.current,
-    estimateSize: () => 36, // 1行の高さをより現実に即した36pxに修正
-    overscan: 10,
+    estimateSize: () => 36,
+    // Buffer 216px on either side without mounting extra Clarity elements on large jumps.
+    overscan: 6,
   });
 
   useImperativeHandle(
     ref,
     () => ({
+      expandTo(datasetId: DatasetId, path: string) {
+        const parts = path.split(" > ");
+        setExpandedNodes((previous) => {
+          const open = new Set(previous);
+          for (let i = 0; i < parts.length; i++)
+            open.add(datasetTreeRowKey(datasetId, parts.slice(0, i).join(" > ")));
+          return open;
+        });
+      },
       expandAll() {
         if (!datasets || datasets.length === 0) return false;
         const expandedNodeIds = new Set<string>();
@@ -202,45 +228,42 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
     [],
   );
 
-  if (loading) {
-    return <></>;
-  }
-
   return (
     <div
       ref={parentRef}
       data-testid="metric-browser"
       style={{ height: "100%", overflowY: "scroll", overflowX: "clip" }}
     >
-      <div style={{ overflow: "visible", width: "90vw" }}>
-        <CdsTree
-          style={{
-            height: `${rowVirtualizer.getTotalSize()}px`,
-            width: "100%",
-            position: "relative",
-            userSelect: "none",
-          }}
-        >
-          {rowVirtualizer.getVirtualItems().map((virtualItem) => {
-            const row = flatRows[virtualItem.index];
-            if (!row) return null;
-            return (
-              <MetricTreeRow
-                key={row.id}
-                row={row}
-                selected={
-                  row.isSelectable &&
-                  isSameMetricSelection(selection, createMetricSelection(row.datasetId, row.node))
-                }
-                height={virtualItem.size}
-                start={virtualItem.start}
-                onToggleExpand={handleToggleExpand}
-                onSelectNode={handleSelectNode}
-              />
-            );
-          })}
-        </CdsTree>
-      </div>
+      {/* Parents can scroll out of the virtual window. Expose the logical hierarchy
+          on mounted items instead of nesting them under unmounted ancestors. */}
+      <CdsTree
+        aria-label="Metrics"
+        style={{
+          height: `${rowVirtualizer.getTotalSize()}px`,
+          width: "100%",
+          position: "relative",
+          userSelect: "none",
+        }}
+      >
+        {rowVirtualizer.getVirtualItems().map((virtualItem) => {
+          const row = flatRows[virtualItem.index];
+          if (!row) return null;
+          return (
+            <MetricTreeRow
+              key={row.id}
+              row={row}
+              selected={
+                row.isSelectable &&
+                isSameMetricSelection(selection, createMetricSelection(row.datasetId, row.node))
+              }
+              height={virtualItem.size}
+              start={virtualItem.start}
+              onToggleExpand={handleToggleExpand}
+              onSelectNode={handleSelectNode}
+            />
+          );
+        })}
+      </CdsTree>
     </div>
   );
 });

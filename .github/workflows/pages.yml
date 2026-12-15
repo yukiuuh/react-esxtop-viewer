@@ -1,0 +1,50 @@
+name: Publish GitHub Pages
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+
+concurrency: pages
+
+jobs:
+  deploy:
+    if: startsWith(github.event.release.tag_name, 'v') && !github.event.release.prerelease
+    runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Retrieve the published Pages build
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          archive="pages-$GITHUB_SHA.tar.gz"
+          asset=$(jq -er --arg name "$archive" '
+            .release.assets[] | select(.name == $name and .state == "uploaded")
+            | [.id, .digest] | @tsv
+          ' "$GITHUB_EVENT_PATH")
+          read -r id digest <<< "$asset"
+          [[ "$id" =~ ^[0-9]+$ && "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/assets/$id" \
+            -H 'Accept: application/octet-stream' > "$archive"
+          echo "${digest#sha256:}  $archive" | sha256sum --check
+          mkdir dist
+          tar -xzf "$archive" -C dist --no-same-owner --no-same-permissions
+          test -s dist/index.html
+          test -z "$(find dist ! -type f ! -type d -print -quit)"
+
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
+        with:
+          path: dist
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

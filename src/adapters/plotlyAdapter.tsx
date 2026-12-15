@@ -43,10 +43,24 @@ const plotStyle = {
   width: "100%",
   height: "100%",
 } satisfies CSSProperties;
-const plotConfig = {
-  responsive: false,
-  modeBarButtonsToRemove: ["toImage"],
-} satisfies Partial<Config>;
+const createPlotConfig = (onExportPng: () => Promise<void>) =>
+  ({
+    responsive: false,
+    doubleClick: "autosize",
+    displayModeBar: true,
+    modeBarButtonsToRemove: ["toImage", "select2d", "lasso2d"],
+    modeBarButtonsToAdd: [
+      {
+        name: "exportPng",
+        title: "Export PNG",
+        icon: Plotly.Icons.camera,
+        click: () => {
+          // The chart reports errors and rethrows for programmatic callers.
+          void onExportPng().catch(() => {});
+        },
+      },
+    ],
+  }) satisfies Partial<Config>;
 
 export type LegendSetting = {
   readonly name: string;
@@ -54,6 +68,7 @@ export type LegendSetting = {
 };
 
 type PlotlyRelayoutInput = {
+  readonly "xaxis.range"?: readonly (string | number | Date | null)[] | undefined;
   readonly "xaxis.autorange"?: boolean;
   readonly "yaxis.autorange"?: boolean;
   readonly "xaxis.range[0]"?: string | number;
@@ -166,10 +181,11 @@ export const normalizeRelayoutEvent = (
   if (xAutorange !== undefined) patch.xAutorange = xAutorange;
   const yAutorange = event["yaxis.autorange"];
   if (yAutorange !== undefined) patch.yAutorange = yAutorange;
-  const xRangeStart = event["xaxis.range[0]"];
-  if (xRangeStart !== undefined) patch.xRangeStart = xRangeStart;
-  const xRangeEnd = event["xaxis.range[1]"];
-  if (xRangeEnd !== undefined) patch.xRangeEnd = xRangeEnd;
+  const xRangeStart = event["xaxis.range[0]"] ?? event["xaxis.range"]?.[0];
+  if (typeof xRangeStart === "number" || typeof xRangeStart === "string")
+    patch.xRangeStart = xRangeStart;
+  const xRangeEnd = event["xaxis.range[1]"] ?? event["xaxis.range"]?.[1];
+  if (typeof xRangeEnd === "number" || typeof xRangeEnd === "string") patch.xRangeEnd = xRangeEnd;
   const yRangeStart = event["yaxis.range[0]"];
   if (yRangeStart !== undefined) patch.yRangeStart = yRangeStart;
   const yRangeEnd = event["yaxis.range[1]"];
@@ -250,6 +266,7 @@ export interface PlotlyChartHandle {
 }
 
 interface PlotlyChartProps {
+  readonly onExportPng: () => Promise<void>;
   readonly series: readonly ChartSeries[];
   readonly legendSettings: readonly LegendSetting[];
   readonly layout: ChartLayout;
@@ -336,6 +353,7 @@ export const consumePlotlyUpdateFallback = <Render extends PendingPlotlyRender>(
 
 const PlotlyChart = memo(
   forwardRef<PlotlyChartHandle, PlotlyChartProps>((props, ref) => {
+    const plotConfig = useMemo(() => createPlotConfig(props.onExportPng), [props.onExportPng]);
     const columnCacheRef = useRef(new WeakMap<MetricColumn, PlotData["x"]>());
     const compactSeries = useMemo(
       () => buildPlotlyBaseSeries(props.series, columnCacheRef.current),

@@ -1,0 +1,110 @@
+name: Performance
+on:
+  workflow_call:
+    inputs:
+      base:
+        description: Compare against this revision, or run smoke when empty
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: ${{ inputs.base && 'Compare R1–R8' || 'Smoke R1–R8' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    defaults:
+      run:
+        working-directory: candidate
+        shell: bash
+    env:
+      PERF_CPUSET: "0-1"
+      PERF_MEMORY_LIMIT: 6g
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          path: candidate
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: inputs.base != ''
+        with:
+          path: base
+          ref: ${{ inputs.base }}
+          persist-credentials: false
+      - name: Prepare the shared browser and runner profile
+        run: |
+          mkdir -p artifacts/perf
+          docker compose build workspace
+          docker compose run --rm --user 0:0 workspace chown -R "$(id -u):$(id -g)" \
+            /workspace/node_modules /home/node/.cache/yarn
+          docker compose -f compose.yaml -f compose.perf.yaml run --rm \
+            --user "$(id -u):$(id -g)" workspace node --import tsx --input-type=module -e '
+            import { readRuntimeEnvironment } from "./perf/runtimeEnvironment.ts";
+            import { readFile, writeFile } from "node:fs/promises";
+            const path = "perf/environment.json";
+            const template = JSON.parse(await readFile(path, "utf8"));
+            const cpu = (await readRuntimeEnvironment()).cpu;
+            await writeFile(path, JSON.stringify({ ...template, profile: "github-hosted-monitoring",
+              cpu, logicalCpuCount: 2, memoryBytes: 6 * 1024 ** 3 }));
+          '
+      - name: Measure base
+        id: baseline
+        if: inputs.base != ''
+        continue-on-error: true
+        run: |
+          exec > >(tee artifacts/perf/base.log) 2>&1
+          revision=$(git -C ../base rev-parse HEAD)
+          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+          run=(docker compose -f compose.yaml -f compose.perf.yaml run --rm
+               --user "$(id -u):$(id -g)" -v "$GITHUB_WORKSPACE/base:/base")
+          "${run[@]}" workspace corepack yarn --cwd /base install --ignore-scripts --frozen-lockfile --non-interactive
+          if [[ -d ../base/wasm-csv ]]; then
+            docker build --target csv-wasm -t base-wasm ../base
+            docker run --rm base-wasm cat /csv/esxtop_csv.wasm > ../base/parser.wasm
+          fi
+          "${run[@]}" -e PERF_TRACE_FAILURES=1 -e PERF_APP_DIR=/base -e PERF_REVISION="$revision" \
+            -e ESXTOP_CSV_WASM_PATH=/base/parser.wasm \
+            workspace yarn perf:real --compare-parsers --output artifacts/perf/base.json
+
+      - name: Record baseline failures
+        if: steps.baseline.outcome == 'failure'
+        env:
+          REVISION: ${{ steps.baseline.outputs.revision }}
+        run: |
+          echo "::warning::Base measurement incomplete."
+          {
+            echo "## Base measurement failed at $REVISION"
+            echo "Only completed scenarios can be compared. See the Measure base step and base.log."
+            echo
+            grep -E '^\[perf\] R[1-9].* failed|^(page\.|[A-Za-z]*Error:|error )' artifacts/perf/base.log | tail -5 | cut -c1-300 | sed 's/^/    /' || true
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Measure candidate
+        env:
+          BASE: ${{ inputs.base }}
+        run: |
+          flags=()
+          if [[ -z "$BASE" ]]; then flags+=(--smoke); fi
+          docker compose -f compose.yaml -f compose.perf.yaml run --rm \
+            --user "$(id -u):$(id -g)" -e PERF_TRACE_FAILURES=1 -e PERF_REVISION="$GITHUB_SHA" \
+            workspace yarn perf:real --compare-parsers "${flags[@]}" --output artifacts/perf/current.json 2>&1 | tee artifacts/perf/current.log
+
+      - name: Report available medians
+        if: ${{ !cancelled() && hashFiles('candidate/artifacts/perf/current.json') != '' }}
+        run: |
+          reports=(artifacts/perf/current.json)
+          if [[ -s artifacts/perf/base.json ]]; then reports=(artifacts/perf/base.json "${reports[@]}"); fi
+          docker compose run --rm --user "$(id -u):$(id -g)" workspace \
+            node --import tsx perf/monitor.ts "${reports[@]}" \
+            | tee artifacts/perf/comparison.md >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: performance-${{ github.run_attempt }}
+          path: candidate/artifacts/
+          retention-days: 30
+      - if: always()
+        run: docker compose down --volumes --remove-orphans

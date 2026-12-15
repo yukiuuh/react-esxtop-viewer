@@ -1,5 +1,5 @@
 {
-  "$schema": "../node_modules/@tauri-apps/cli/schema.json",
+  "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
   "build": {
     "beforeBuildCommand": "corepack yarn build",
     "beforeDevCommand": "corepack yarn dev",
@@ -24,7 +24,7 @@
       "digestAlgorithm": "sha256",
       "timestampUrl": ""
     },
-    "longDescription": "",
+    "longDescription": "Compare esxtop CSV captures, adjust time ranges and export charts or CSV data.",
     "macOS": {
       "entitlements": null,
       "exceptionDomain": "",
@@ -33,7 +33,7 @@
       "signingIdentity": null
     },
     "resources": [],
-    "shortDescription": "",
+    "shortDescription": "View VMware ESXi performance counters from esxtop captures",
     "linux": {
       "deb": {
         "depends": []
@@ -42,22 +42,22 @@
   },
   "productName": "esxtop-viewer",
   "mainBinaryName": "esxtop-viewer",
-  "version": "0.3.0",
+  "version": "../package.json",
   "identifier": "com.yukiuuh.react-esxtop-viewer",
   "plugins": {},
   "app": {
     "windows": [
       {
         "fullscreen": false,
-        "height": 600,
+        "height": 720,
         "resizable": true,
         "title": "esxtop viewer",
-        "width": 800,
+        "width": 1152,
         "useHttpsScheme": true
       }
     ],
     "security": {
-      "csp": null
+      "csp": "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' data: ipc: http://ipc.localhost https://ipc.localhost; object-src 'none'; base-uri 'none'; frame-src 'none'"
     }
   }
 }

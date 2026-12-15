@@ -1,1 +1,2 @@
-testdata/real/*.csv -diff
+tests/fixtures/esxtop_sample.csv -diff
+tests/fixtures/*.csv -text

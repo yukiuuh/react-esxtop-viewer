@@ -33,12 +33,13 @@ export interface PerfDatasetVerification {
 }
 
 export interface PerfDriverApi {
+  clearFiles(): void;
   buildIdentity(): string;
+  numericColumn(datasetIndex: number, columnIndex: number): Float64Array | undefined;
   selectMetric(kind: PerfMetricSelectionKind, ordinal?: number): boolean;
   expandMetricTree(): boolean;
   metricRowCount(): number;
   verifyDataset(fieldIndexes: readonly number[]): Promise<PerfDatasetVerification | null>;
-  exportChart(): Promise<void>;
   datasets(): readonly PerfDriverDatasetSummary[];
 }
 

@@ -12,6 +12,11 @@ if [ ! -f package.json ] || [ ! -f yarn.lock ]; then
   exit 1
 fi
 
+if [ "${ESXTOP_CSV_PARSER:-wasm}" = wasm ] && ! (cd wasm-csv && sha256sum --check --status /opt/esxtop-csv/sources.sha256); then
+  echo "CSV parser sources changed. Rebuild with: docker compose build workspace dev" >&2
+  exit 1
+fi
+
 checksum="$(sha256sum package.json yarn.lock | sha256sum)"
 workspace_checksum="${checksum%% *}"
 image_checksum="$(sed -n '1p' "${image_checksum_file}")"
@@ -29,7 +34,7 @@ fi
 
 if [ ! -f node_modules/.yarn-integrity ] || [ "${installed_checksum}" != "${workspace_checksum}" ]; then
   echo "Synchronizing the container dependency volume from yarn.lock..."
-  corepack yarn install --frozen-lockfile --non-interactive
+  corepack yarn install --frozen-lockfile --ignore-scripts --non-interactive
   printf '%s\n' "${workspace_checksum}" > "${install_checksum_file}"
 fi
 

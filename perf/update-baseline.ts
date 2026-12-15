@@ -8,7 +8,7 @@ import {
 } from "./report";
 import { DEFAULT_SCENARIO_RUN_COUNTS } from "./scenarios";
 import referenceEnvironment from "./environment.json";
-import referenceFixture from "../testdata/real/expected.json";
+import referenceFixture from "../tests/fixtures/esxtop_sample.expected.json";
 import {
   PERF_SCENARIO_IDS,
   TYPE_HOLE_RULES,
@@ -105,12 +105,6 @@ export const FORMAL_REQUIRED_METRICS: Readonly<Record<PerfScenarioId, readonly P
     "chart.listener.remaining.count",
     "chart.instance.count",
   ],
-  R9: [
-    "chart.export.durationMs",
-    "chart.export.total.durationMs",
-    "heap.peak.bytes",
-    "heap.totalPeak.bytes",
-  ],
 };
 
 const FORMAL_ENVIRONMENT_FIELDS: readonly (keyof PerfEnvironment)[] = [
@@ -165,7 +159,7 @@ const assertFormalFixture = (report: PerfRunReport): void => {
   for (const field of ["sha256", "fileSizeBytes", "rowCount", "fieldCount"] as const) {
     if (report.fixture[field] !== expected[field]) {
       throw new Error(
-        `Formal baseline fixture.${field} must match testdata/real/expected.json: expected ${expected[field]}, received ${report.fixture[field]}`,
+        `Formal baseline fixture.${field} must match tests/fixtures/esxtop_sample.expected.json: expected ${expected[field]}, received ${report.fixture[field]}`,
       );
     }
   }
@@ -275,7 +269,7 @@ export const assertFormalBaselineReport = (report: PerfRunReport): void => {
   assertFormalEnvironment(report.environment);
   if (report.scenarios.length !== PERF_SCENARIO_IDS.length) {
     throw new Error(
-      `Formal baseline requires exactly ${PERF_SCENARIO_IDS.length} R1-R9 scenario reports; received ${report.scenarios.length}`,
+      `Formal baseline requires exactly ${PERF_SCENARIO_IDS.length} R1-R8 scenario reports; received ${report.scenarios.length}`,
     );
   }
 

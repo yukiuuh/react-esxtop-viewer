@@ -1,5 +1,7 @@
+import { encodeBlock } from "../parsers/columnCodec";
 import { describe, expect, test } from "vite-plus/test";
 import {
+  buildMetricColumnStoreFromBlocks,
   buildMetricColumnStoreFromColumnMajorBuffer,
   createDatasetSource,
   getMaterializedNumericColumnCount,
@@ -91,6 +93,54 @@ describe("createDatasetSource", () => {
     expect(getMaterializedNumericColumnCount(store)).toBe(0);
   });
 
+  test("maps packed columns without copies and allocates independent zero columns only on access", () => {
+    const slab = new Float64Array([3, 4, -0, NaN]);
+    const slots = new Uint32Array([0, 2, 0, 1]);
+    const store = buildMetricColumnStoreFromColumnMajorBuffer(
+      ["t1", "t2"],
+      slab.buffer,
+      2,
+      5,
+      slots.buffer,
+    );
+    expect(store).toMatchObject({ columnCount: 5, numericColumnCount: 4, estimatedBytes: 56 });
+    expect(hasUniformMetricColumnLengths(store)).toBe(true);
+    expect(getMaterializedNumericColumnCount(store)).toBe(0);
+    const second = store.getColumn(2) as Float64Array;
+    expect(second.buffer).toBe(slab.buffer);
+    expect(Array.from(second)).toEqual([-0, NaN]);
+    expect(store.getColumn(4)).toEqual(new Float64Array([3, 4]));
+    expect(store.estimatedBytes).toBe(56);
+    const first = store.getColumn(1) as Float64Array;
+    expect(Array.from(first)).toEqual([0, 0]);
+    expect(store.getColumn(1)).toBe(first);
+    expect(store.estimatedBytes).toBe(72);
+    first[0] = 99;
+    expect(store.getColumn(3)).toEqual(new Float64Array(2));
+    expect(store.estimatedBytes).toBe(88);
+    expect(store.getColumn(5)).toBeUndefined();
+    structuredClone(slots.buffer, { transfer: [slots.buffer] });
+    expect(hasUniformMetricColumnLengths(store)).toBe(false);
+  });
+
+  test.each([
+    ["wrong width", [1], 16],
+    ["out of bounds", [0, 2, 0], 16],
+    ["duplicate", [1, 1, 0], 16],
+    ["missing slot", [1, 0, 0], 32],
+    ["partial column", [1, 0, 0], 8],
+  ] as const)("rejects a packed index with %s", (_label, slots, size) => {
+    expect(() =>
+      buildMetricColumnStoreFromColumnMajorBuffer(
+        ["a", "b"],
+        new ArrayBuffer(size),
+        2,
+        4,
+        new Uint32Array(slots).buffer,
+      ),
+    ).toThrow();
+  });
+
   test("does not pre-create views for a real-fixture-sized column count", () => {
     const numericColumnCount = 128_957;
     const numericSlab = new Float64Array(numericColumnCount);
@@ -153,8 +203,32 @@ describe("createDatasetSource", () => {
     expect(() =>
       buildMetricColumnStoreFromColumnMajorBuffer(["t1"], new ArrayBuffer(0), 1, 2),
     ).toThrow("Column-major metric buffer does not match its dimensions");
-    expect(() =>
-      buildMetricColumnStoreFromColumnMajorBuffer([], new ArrayBuffer(0), 0, 1),
-    ).toThrow("Column-major metric data dimensions do not match");
+    expect(() => buildMetricColumnStoreFromColumnMajorBuffer([], new ArrayBuffer(0), 0, 1)).toThrow(
+      "Column-major metric data dimensions do not match",
+    );
   });
+});
+
+test("validates mixed blocks without decoding, then caches only requested columns", () => {
+  const encoded = encodeBlock(new Float64Array(20).fill(-0), 10, "best", new Uint8Array([1, 1]));
+  const tail = encodeBlock(new Float64Array([12, 24]), 1, "best", new Uint8Array([1, 1]));
+  const timestamps = Array.from({ length: 11 }, () => "t");
+  const store = buildMetricColumnStoreFromBlocks(timestamps, 11, 3, [encoded, tail], "best");
+  expect(store.storage).toEqual({ mode: "best", bytes: 40 });
+  expect(store.estimatedBytes).toBe(62);
+  expect(hasUniformMetricColumnLengths(store)).toBe(true);
+  expect(getMaterializedNumericColumnCount(store)).toBe(0);
+  expect(store.getColumn(0)).toBe(timestamps);
+  const column = store.getColumn(2);
+  expect(column).toEqual(new Float64Array([...new Float64Array(10).fill(-0), 24]));
+  expect(store.getColumn(2)).toBe(column);
+  expect(store.getColumn(3)).toBeUndefined();
+  expect(getMaterializedNumericColumnCount(store)).toBe(1);
+  expect(store.estimatedBytes).toBe(62 + 88);
+  expect(() => buildMetricColumnStoreFromBlocks(timestamps, 11, 3, [encoded], "best")).toThrow();
+  expect(() => buildMetricColumnStoreFromBlocks(timestamps, 11, 3, [encoded, tail], "off")).toThrow(
+    "Unexpected compressed block",
+  );
+  structuredClone(tail.data.buffer, { transfer: [tail.data.buffer] });
+  expect(hasUniformMetricColumnLengths(store)).toBe(false);
 });

@@ -1,3 +1,5 @@
+import { decodeColumn, validateBlock, type EncodedBlock } from "../parsers/columnCodec";
+import type { BlockCompression, CompressionMode } from "../parsers/compression";
 import type { TreeNode } from "../TreeNode";
 import { parseNumericMetricValue } from "../parsers/metricValue";
 
@@ -10,6 +12,7 @@ export type MetricColumn = readonly MetricValue[] | Float64Array;
 export interface DatasetSource {
   readonly id: DatasetId;
   readonly fileName: string;
+  readonly displayName?: string;
   readonly size: number;
   readonly lastModified: number;
   readonly selectionOrdinal: number;
@@ -23,7 +26,13 @@ export const createDatasetSource = (file: File, selectionOrdinal: number): Datas
   selectionOrdinal,
 });
 
+interface NumericStorage {
+  readonly mode: Exclude<CompressionMode, "auto">;
+  readonly bytes: number;
+}
+
 export interface MetricColumnStore {
+  readonly storage?: NumericStorage;
   readonly rowCount: number;
   readonly columnCount: number;
   readonly numericColumnCount: number;
@@ -42,9 +51,7 @@ const createEagerMetricColumnStore = (
   numericColumnCount,
   estimatedBytes,
   getColumn(columnIndex) {
-    return Number.isSafeInteger(columnIndex) && columnIndex >= 0
-      ? columns[columnIndex]
-      : undefined;
+    return Number.isSafeInteger(columnIndex) && columnIndex >= 0 ? columns[columnIndex] : undefined;
   },
 });
 
@@ -109,24 +116,53 @@ interface LazyMetricColumnStoreState {
   readonly rowCount: number;
   readonly numericColumnCount: number;
   readonly timestamps: readonly string[];
-  readonly numericBuffer: ArrayBuffer;
+  readonly backingValid: () => boolean;
   readonly materializedColumns: Map<number, Float64Array>;
 }
 
 const lazyMetricColumnStoreStates = new WeakMap<MetricColumnStore, LazyMetricColumnStoreState>();
+
+// Packed columns follow first appearance in the input. Each stored column
+// must be referenced exactly once. Slot 0 represents an implicit +0 column.
+const validateColumnSlots = (index: ArrayBuffer, width: number, stored: number): Uint32Array => {
+  if (
+    !(index instanceof ArrayBuffer) ||
+    width === 0 ||
+    index.byteLength !== width * Uint32Array.BYTES_PER_ELEMENT ||
+    !Number.isInteger(stored) ||
+    stored > width
+  ) {
+    throw new Error("Packed metric columns do not match their dimensions");
+  }
+  const slots = new Uint32Array(index);
+  const seen = new Uint8Array(stored);
+  let count = 0;
+  for (let i = 0; i < width; i++) {
+    const slot = slots[i] as number;
+    if (slot === 0) continue;
+    if (slot > stored || seen[slot - 1]) throw new Error("Invalid packed metric column slot");
+    seen[slot - 1] = 1;
+    count++;
+  }
+  if (count !== stored) throw new Error("Unreferenced packed metric column");
+  return slots;
+};
 
 export const buildMetricColumnStoreFromColumnMajorBuffer = (
   timestamps: readonly string[],
   numericBuffer: ArrayBuffer,
   rowCount: number,
   columnCount: number,
+  columnSlots?: ArrayBuffer,
 ): MetricColumnStore => {
   assertNonNegativeSafeInteger(rowCount, "Metric row count");
   assertNonNegativeSafeInteger(columnCount, "Metric column count");
   if (
     !Array.isArray(timestamps) ||
     !timestamps.every((timestamp) => typeof timestamp === "string") ||
-    !(numericBuffer instanceof ArrayBuffer)
+    !(numericBuffer instanceof ArrayBuffer) ||
+    numericBuffer.detached ||
+    numericBuffer === columnSlots
   ) {
     throw new Error("Column-major metric data has an invalid payload");
   }
@@ -146,8 +182,13 @@ export const buildMetricColumnStoreFromColumnMajorBuffer = (
   if (numericCellCount > Math.floor(Number.MAX_SAFE_INTEGER / Float64Array.BYTES_PER_ELEMENT)) {
     throw new Error("Column-major metric byte count exceeds the safe integer range");
   }
-  const expectedNumericBytes = numericCellCount * Float64Array.BYTES_PER_ELEMENT;
-  if (numericBuffer.byteLength !== expectedNumericBytes) {
+  const columnBytes = rowCount * Float64Array.BYTES_PER_ELEMENT;
+  const numericBytes = numericBuffer.byteLength;
+  const slots =
+    columnSlots === undefined
+      ? undefined
+      : validateColumnSlots(columnSlots, numericColumnCount, numericBytes / columnBytes);
+  if (!slots && numericBytes !== numericCellCount * Float64Array.BYTES_PER_ELEMENT) {
     throw new Error("Column-major metric buffer does not match its dimensions");
   }
 
@@ -155,8 +196,90 @@ export const buildMetricColumnStoreFromColumnMajorBuffer = (
     return createEagerMetricColumnStore(0, [], 0, 0);
   }
 
+  return lazyStore(
+    timestamps,
+    numericColumnCount,
+    { mode: slots ? "zero" : "off", bytes: numericBytes + (slots?.byteLength ?? 0) },
+    () =>
+      !numericBuffer.detached &&
+      numericBuffer.byteLength === numericBytes &&
+      (!slots || slots.length === numericColumnCount),
+    (c) => {
+      const slot = slots ? slots[c] : c + 1;
+      if (slot === undefined) throw new Error("Missing packed metric column slot");
+      // A caller can mutate a Float64Array. Keep requested zero columns independent.
+      return slot === 0
+        ? new Float64Array(rowCount)
+        : new Float64Array(numericBuffer, (slot - 1) * columnBytes, rowCount);
+    },
+    numericBuffer,
+  );
+};
+
+export const buildMetricColumnStoreFromBlocks = (
+  timestamps: readonly string[],
+  rowCount: number,
+  columnCount: number,
+  blocks: readonly EncodedBlock[],
+  mode: BlockCompression | "off",
+): MetricColumnStore => {
+  const width = columnCount - 1;
+  if (
+    !Number.isSafeInteger(rowCount) ||
+    rowCount <= 0 ||
+    !Number.isSafeInteger(columnCount) ||
+    width <= 0 ||
+    !Number.isSafeInteger(width * rowCount * 8) ||
+    !Array.isArray(timestamps) ||
+    timestamps.length !== rowCount ||
+    !timestamps.every((value) => typeof value === "string") ||
+    !["off", "constant", "dictionary", "runs", "best"].includes(mode)
+  ) {
+    throw new Error("Invalid metric block dimensions");
+  }
+  let rows = 0;
+  let bytes = 0;
+  const sizes: number[] = [];
+  for (const block of blocks) {
+    bytes += validateBlock(block, width);
+    sizes.push(block.data.byteLength);
+    rows += block.height;
+  }
+  if (rows !== rowCount) throw new Error("Metric block height mismatch");
+  if (mode === "off" && bytes !== width * rowCount * 8)
+    throw new Error("Unexpected compressed block");
+  return lazyStore(
+    timestamps,
+    width,
+    { mode: bytes < width * rowCount * 8 ? mode : "off", bytes },
+    () =>
+      blocks.every(
+        ({ index, data }, i) =>
+          !index.buffer.detached && !data.buffer.detached && data.byteLength === sizes[i],
+      ),
+    (c) => {
+      const column = new Float64Array(rowCount);
+      let start = 0;
+      for (const block of blocks) {
+        decodeColumn(block, c, column.subarray(start, start + block.height));
+        start += block.height;
+      }
+      return column;
+    },
+  );
+};
+
+const lazyStore = (
+  timestamps: readonly string[],
+  numericColumnCount: number,
+  storage: NumericStorage,
+  backingValid: () => boolean,
+  readColumn: (c: number) => Float64Array,
+  sharedBuffer?: ArrayBuffer,
+): MetricColumnStore => {
+  const rowCount = timestamps.length;
   const timestampBytes = timestamps.reduce((total, timestamp) => total + timestamp.length * 2, 0);
-  const estimatedBytes = timestampBytes + expectedNumericBytes;
+  let estimatedBytes = timestampBytes + storage.bytes;
   if (!Number.isSafeInteger(estimatedBytes)) {
     throw new Error("Column-major metric payload size exceeds the safe integer range");
   }
@@ -165,19 +288,22 @@ export const buildMetricColumnStoreFromColumnMajorBuffer = (
     rowCount,
     numericColumnCount,
     timestamps,
-    numericBuffer,
+    backingValid,
     materializedColumns: new Map(),
   };
   const store: MetricColumnStore = {
     rowCount,
-    columnCount,
+    columnCount: numericColumnCount + 1,
+    storage,
     numericColumnCount,
-    estimatedBytes,
+    get estimatedBytes() {
+      return estimatedBytes;
+    },
     getColumn(columnIndex) {
       if (
         !Number.isSafeInteger(columnIndex) ||
         columnIndex < 0 ||
-        columnIndex >= columnCount
+        columnIndex > numericColumnCount
       ) {
         return undefined;
       }
@@ -186,11 +312,8 @@ export const buildMetricColumnStoreFromColumnMajorBuffer = (
       const existingColumn = state.materializedColumns.get(columnIndex);
       if (existingColumn !== undefined) return existingColumn;
 
-      const column = new Float64Array(
-        numericBuffer,
-        (columnIndex - 1) * rowCount * Float64Array.BYTES_PER_ELEMENT,
-        rowCount,
-      );
+      const column = readColumn(columnIndex - 1);
+      if (column.buffer !== sharedBuffer) estimatedBytes += column.byteLength;
       state.materializedColumns.set(columnIndex, column);
       return column;
     },
@@ -210,8 +333,7 @@ export const hasUniformMetricColumnLengths = (store: MetricColumnStore): boolean
       store.numericColumnCount === lazyState.numericColumnCount &&
       store.columnCount === lazyState.numericColumnCount + 1 &&
       lazyState.timestamps.length === lazyState.rowCount &&
-      lazyState.numericBuffer.byteLength ===
-        lazyState.rowCount * lazyState.numericColumnCount * Float64Array.BYTES_PER_ELEMENT
+      lazyState.backingValid()
     );
   }
 

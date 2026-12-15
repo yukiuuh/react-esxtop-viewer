@@ -43,7 +43,6 @@ const serializedReportFixture = (): PerfRunReport => ({
       R6: 5,
       R7: 5,
       R8: 5,
-      R9: 10,
     },
     observedWorkerConcurrency: 1,
     budgetProfile: "standard",
@@ -139,9 +138,8 @@ describe("performance report statistics", () => {
   });
 
   test("rejects a report with no environment or fixture identity", () => {
-    expect(() => parsePerfReport('{"schemaVersion":1}')).toThrow(
-      "does not match performance report schema",
-    );
+    const incomplete = JSON.stringify({ schemaVersion: PERF_REPORT_SCHEMA_VERSION });
+    expect(() => parsePerfReport(incomplete)).toThrow("does not match performance report schema");
   });
 
   test("rejects a report without shared-memory capacity", () => {

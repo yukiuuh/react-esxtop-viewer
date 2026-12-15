@@ -17,6 +17,9 @@ describe("chartLayout helpers", () => {
     );
 
     expect(merged.title).toBe("Updated Title");
+    expect(merged.dragmode).toBe("zoom");
+    expect(merged.xaxis?.fixedrange).not.toBe(true);
+    expect(merged.yaxis?.fixedrange).toBe(true);
     expect(merged.xaxis?.range).toEqual([10, 20]);
     expect(merged.xaxis?.autorange).toBe(false);
     expect(merged.xaxis?.nticks).toBe(20);

@@ -7,6 +7,8 @@ export interface MetricBrowserRow {
   readonly id: string;
   readonly node: TreeNode;
   readonly depth: number;
+  readonly position: number;
+  readonly siblings: number;
   readonly isExpanded: boolean;
   readonly datasetId: DatasetId;
   readonly isSelectable: boolean;
@@ -18,6 +20,7 @@ export const collectExpandedMetricRowIds = (
   expandedNodeIds: Set<string>,
 ): void => {
   for (const node of nodes) {
+    if (node.children.length === 0) continue;
     expandedNodeIds.add(metricSelectionKeyFromParts(datasetId, node.path));
     collectExpandedMetricRowIds(node.children, datasetId, expandedNodeIds);
   }
@@ -37,13 +40,16 @@ export const buildMetricBrowserRows = (
     depth: number,
     datasetId: DatasetId,
   ): void => {
+    let position = 0;
     for (const node of nodes) {
       const rowId = metricSelectionKeyFromParts(datasetId, node.path);
-      const isExpanded = expandedNodes.has(rowId);
+      const isExpanded = node.children.length > 0 && expandedNodes.has(rowId);
       rows.push({
         id: rowId,
         node,
         depth,
+        position: ++position,
+        siblings: nodes.length,
         isExpanded,
         datasetId,
         isSelectable: isChartableNode(node),
@@ -55,18 +61,21 @@ export const buildMetricBrowserRows = (
     }
   };
 
+  let filePosition = 0;
   for (const dataset of datasets) {
     const fileNodeId = datasetTreeRowKey(dataset.source.id, dataset.metricFieldTree.path);
     const isFileExpanded = expandedNodes.has(fileNodeId);
     rows.push({
       id: fileNodeId,
       node: {
-        id: dataset.source.fileName,
+        id: dataset.source.displayName ?? dataset.source.fileName,
         children: dataset.metricFieldTree.children,
         path: dataset.metricFieldTree.path,
         field_index: -2,
       },
       depth: 0,
+      position: ++filePosition,
+      siblings: datasets.length,
       isExpanded: isFileExpanded,
       datasetId: dataset.source.id,
       isSelectable: false,

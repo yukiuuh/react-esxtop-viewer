@@ -1,27 +1,22 @@
-import type { PerfDurationSample } from "../../perf/types";
 import { FileLoadMetric, FileLoadStepMetric } from "../devPerf";
-import {
-  createDatasetSource,
-  Dataset,
-  DatasetSource,
-  MetricColumnStore,
-} from "../models/dataset";
+import { createDatasetSource, Dataset, DatasetSource, MetricColumnStore } from "../models/dataset";
 import type { LoadSessionId } from "../models/loadSession";
-import { esxtopParser } from "../parsers/esxtopParser";
-import { FileParser, getParsedMetricRowCount, toDataset } from "../parsers/types";
+import { esxtopParser, isCsvFile } from "../parsers/esxtopParser";
+import {
+  FileParser,
+  getParsedMetricRowCount,
+  type ParseFileOptions,
+  toDataset,
+} from "../parsers/types";
 import { ParseWorkerError } from "../parsers/workerProtocol";
 import type { WorkerErrorData } from "../parsers/workerProtocol";
 import { perfCollector, recordPerfDuration } from "../perf/collector";
 import { LoadProgressEvent } from "./loadProgress";
 
-export const MAX_CONCURRENT_WORKERS = 1;
-
-export interface LoadFilesOptions {
-  readonly sessionId: LoadSessionId;
-  readonly signal: AbortSignal;
-  readonly onProgress?: (event: LoadProgressEvent) => void;
-  readonly onMeasure?: (sample: PerfDurationSample) => void;
+export interface LoadFilesOptions extends ParseFileOptions {
   readonly parsers?: readonly FileParser[];
+  // A queued file can be removed while the preceding file is being parsed.
+  readonly onStart?: (index: number) => DatasetSource | undefined;
 }
 
 export interface FileLoadSuccess {
@@ -33,50 +28,14 @@ export interface FileLoadSuccess {
 export interface FileLoadFailure {
   readonly status: "failure";
   readonly fileName: string;
+  readonly selectionOrdinal: number;
+  readonly progress: LoadProgressEvent;
+  readonly originalError: Error;
   readonly error: WorkerErrorData;
   readonly metric: FileLoadMetric;
 }
 
 export type FileLoadResult = FileLoadSuccess | FileLoadFailure;
-
-interface FileLoadFailureAttempt extends FileLoadFailure {
-  readonly originalError: Error;
-}
-
-type FileLoadAttempt = FileLoadSuccess | FileLoadFailureAttempt;
-
-interface IndexedFileLoadAttempt {
-  readonly selectionOrdinal: number;
-  readonly result: FileLoadAttempt;
-}
-
-export interface LoadFilesResult {
-  readonly results: FileLoadSuccess[];
-  readonly datasets: Dataset[];
-  readonly metrics: FileLoadMetric[];
-}
-
-export class FileLoadError extends Error {
-  readonly result: FileLoadFailure;
-  readonly metric: FileLoadMetric;
-  readonly originalError: Error;
-
-  constructor(result: FileLoadFailure, originalError: Error) {
-    super(result.error.message);
-    this.name = "FileLoadError";
-    this.result = {
-      status: result.status,
-      fileName: result.fileName,
-      error: result.error,
-      metric: result.metric,
-    };
-    this.metric = result.metric;
-    this.originalError = originalError;
-  }
-}
-
-export const isFileLoadAbortError = (error: Error): boolean =>
-  error instanceof FileLoadError && error.result.error.code === "aborted";
 
 const availableParsers: readonly FileParser[] = [esxtopParser];
 
@@ -104,7 +63,11 @@ const resolveParser = async (
   }
 
   throwIfAborted(signal, file.name);
-  throw new Error(`No parser available for file: ${file.name}`);
+  throw new ParseWorkerError({
+    code: "unsupported-file",
+    message: "No parser supports this file type",
+    fileName: file.name,
+  });
 };
 
 const createParseProgressTracker = (
@@ -113,25 +76,23 @@ const createParseProgressTracker = (
   onProgress?: (event: LoadProgressEvent) => void,
 ) => {
   let progressEvents = 0;
-
+  const detecting: LoadProgressEvent = {
+    fileName,
+    stage: "detect",
+    message: `Detecting parser for ${fileName}`,
+  };
+  let latest = detecting;
+  const emit = (event: LoadProgressEvent) => {
+    if (signal.aborted) return;
+    latest = event;
+    progressEvents += 1;
+    onProgress?.(event);
+  };
   return {
-    emit(event: LoadProgressEvent) {
-      if (signal.aborted) return;
-      progressEvents += 1;
-      onProgress?.(event);
-    },
-    getProgressEventCount() {
-      return progressEvents;
-    },
-    emitDetectingParser() {
-      if (signal.aborted) return;
-      progressEvents += 1;
-      onProgress?.({
-        fileName,
-        stage: "detect",
-        message: `Detecting parser for ${fileName}`,
-      });
-    },
+    emit,
+    getProgressEventCount: () => progressEvents,
+    getLastProgress: () => latest,
+    emitDetectingParser: () => emit(detecting),
   };
 };
 
@@ -160,11 +121,9 @@ const loadFile = async (
   file: File,
   source: DatasetSource,
   parsers: readonly FileParser[],
-  sessionId: LoadSessionId,
-  signal: AbortSignal,
-  onProgress?: (event: LoadProgressEvent) => void,
-  onMeasure?: (sample: PerfDurationSample) => void,
-): Promise<FileLoadAttempt> => {
+  options: ParseFileOptions,
+): Promise<FileLoadResult> => {
+  const { sessionId, signal, onProgress } = options;
   const fileStart = performance.now();
   const steps: FileLoadStepMetric[] = [];
   let metricFieldCount = 0;
@@ -175,6 +134,19 @@ const loadFile = async (
     throwIfAborted(signal, file.name);
     const parserStart = performance.now();
     progressTracker.emitDetectingParser();
+    if (parsers === availableParsers && file.size === 0 && isCsvFile(file)) {
+      progressTracker.emit({
+        stage: "detect",
+        fileName: file.name,
+        message: "Empty CSV file",
+        bytesRead: 0,
+      });
+      throw new ParseWorkerError({
+        code: "empty-file",
+        message: "Empty CSV file",
+        fileName: file.name,
+      });
+    }
     const parser = await resolveParser(file, parsers, signal);
     recordPerfDuration("load.resolveParser", parserStart, {
       sessionId,
@@ -190,10 +162,8 @@ const loadFile = async (
 
     const parseStart = performance.now();
     const parsed = await parser.parse(file, {
-      sessionId,
-      signal,
+      ...options,
       onProgress: (event) => progressTracker.emit(event),
-      ...(onMeasure ? { onMeasure } : {}),
     });
     throwIfAborted(signal, file.name);
     metricFieldCount = parsed.fields.length;
@@ -259,67 +229,13 @@ const loadFile = async (
     return {
       status: "failure",
       fileName: file.name,
+      selectionOrdinal: source.selectionOrdinal,
+      progress: progressTracker.getLastProgress(),
       error: toWorkerErrorData(originalError, file.name, signal),
       metric,
       originalError,
     };
   }
-};
-
-const processFileQueue = async (
-  files: readonly File[],
-  parsers: readonly FileParser[],
-  sessionId: LoadSessionId,
-  signal: AbortSignal,
-  abortQueue: () => void,
-  onProgress?: (event: LoadProgressEvent) => void,
-  onMeasure?: (sample: PerfDurationSample) => void,
-): Promise<IndexedFileLoadAttempt[]> => {
-  const completedResults: IndexedFileLoadAttempt[] = [];
-  let nextSelectionOrdinal = 0;
-  let firstFailure: FileLoadFailureAttempt | null = null;
-
-  const takeNextFile = (): { readonly file: File; readonly selectionOrdinal: number } | null => {
-    if (firstFailure !== null) return null;
-    const selectionOrdinal = nextSelectionOrdinal;
-    const file = files[selectionOrdinal];
-    if (file === undefined) return null;
-    nextSelectionOrdinal += 1;
-    return { file, selectionOrdinal };
-  };
-
-  const consumeQueue = async (): Promise<void> => {
-    while (true) {
-      const queuedFile = takeNextFile();
-      if (queuedFile === null) return;
-
-      const result = await loadFile(
-        queuedFile.file,
-        createDatasetSource(queuedFile.file, queuedFile.selectionOrdinal),
-        parsers,
-        sessionId,
-        signal,
-        onProgress,
-        onMeasure,
-      );
-      completedResults.push({
-        selectionOrdinal: queuedFile.selectionOrdinal,
-        result,
-      });
-      if (result.status === "failure") {
-        if (firstFailure === null) {
-          firstFailure = result;
-          abortQueue();
-        }
-        return;
-      }
-    }
-  };
-
-  const consumerCount = Math.min(MAX_CONCURRENT_WORKERS, files.length);
-  await Promise.all(Array.from({ length: consumerCount }, () => consumeQueue()));
-
-  return completedResults.sort((left, right) => left.selectionOrdinal - right.selectionOrdinal);
 };
 
 const releaseParserSessions = async (
@@ -337,57 +253,25 @@ const releaseParserSessions = async (
   }
 };
 
-export const loadFiles = async (
+// Parse serially, sharing the header cache for the session. Hand each result to
+// the caller immediately so removing it can release its buffers mid-batch.
+export async function* loadFiles(
   files: readonly File[],
-  options: LoadFilesOptions,
-): Promise<LoadFilesResult> => {
-  const selectedFiles = [...files];
-  const parsers = options.parsers ?? availableParsers;
-  const batchController = new AbortController();
-  const abortBatch = (): void => batchController.abort();
-  options.signal.addEventListener("abort", abortBatch, { once: true });
-  if (options.signal.aborted) abortBatch();
-
+  { parsers = availableParsers, onStart, ...options }: LoadFilesOptions,
+): AsyncGenerator<FileLoadResult> {
   try {
-    const indexedResults = await processFileQueue(
-      selectedFiles,
-      parsers,
-      options.sessionId,
-      batchController.signal,
-      abortBatch,
-      options.onProgress,
-      options.onMeasure,
-    );
-    const results: FileLoadSuccess[] = [];
-    const datasets: Dataset[] = [];
-    const metrics: FileLoadMetric[] = [];
-
-    for (const { result } of indexedResults) {
-      metrics.push(result.metric);
-      if (result.status === "failure") {
-        abortBatch();
-        throw new FileLoadError(result, result.originalError);
-      }
-      results.push(result);
-      datasets.push(result.dataset);
+    for (const [index, file] of files.entries()) {
+      if (options.signal.aborted) break;
+      const source = onStart ? onStart(index) : createDatasetSource(file, index);
+      if (!source) continue;
+      const result = await loadFile(file, source, parsers, options);
+      if (options.signal.aborted) break;
+      yield result;
     }
-
-    return {
-      results,
-      datasets,
-      metrics,
-    };
-  } catch (error) {
-    abortBatch();
-    throw error;
   } finally {
-    try {
-      await releaseParserSessions(parsers, options.sessionId, batchController.signal);
-    } finally {
-      options.signal.removeEventListener("abort", abortBatch);
-    }
+    await releaseParserSessions(parsers, options.sessionId, options.signal);
   }
-};
+}
 
 export const getDatasetMetricFields = (dataset: Dataset | undefined): readonly string[] =>
   dataset?.metricField || [];

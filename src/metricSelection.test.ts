@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vite-plus/test";
 import {
   createMetricSelection,
-  datasetBrowserResetKey,
+  retainExpandedRows,
   datasetTreeRowKey,
   isSameMetricSelection,
   metricSelectionKey,
@@ -43,10 +43,14 @@ describe("metric selection identity", () => {
     expect(datasetTreeRowKey(selection.datasetId)).not.toBe(metricSelectionKey(selection));
   });
 
-  test("resets the browser from dataset IDs rather than display names", () => {
-    expect(datasetBrowserResetKey(["dataset:first"])).not.toBe(
-      datasetBrowserResetKey(["dataset:second"]),
+  test("preserves expanded rows for surviving dataset IDs, including nested paths", () => {
+    const first = datasetTreeRowKey("dataset:first", "Host > CPU");
+    const second = datasetTreeRowKey("dataset:second");
+    const expanded = new Set([first, second]);
+    expect(retainExpandedRows(expanded, new Set(["dataset:first", "dataset:second", "new"]))).toBe(
+      expanded,
     );
+    expect(retainExpandedRows(expanded, new Set(["dataset:first"]))).toEqual(new Set([first]));
   });
 
   test("resolves the requested dataset when display names and node paths are identical", () => {

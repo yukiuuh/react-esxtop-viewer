@@ -1,3 +1,4 @@
+import { monitoringSummary } from "./monitor";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -39,7 +40,7 @@ const environment: PerfEnvironment = {
   logicalCpuCount: 8,
   memoryBytes: 12 * 1024 * 1024 * 1024,
   sharedMemoryBytes: 2 * 1024 * 1024 * 1024,
-  nodeVersion: "v24.4.1",
+  nodeVersion: "v24.24.0",
   chromiumVersion: "Chromium 1",
   headless: true,
   launchArgs: ["--enable-precise-memory-info"],
@@ -91,7 +92,6 @@ const createQueueReport = (commit: string, multiplier: number): PerfRunReport =>
       R6: 5,
       R7: 5,
       R8: 5,
-      R9: 10,
     },
     observedWorkerConcurrency: 1,
     budgetProfile: "queue",
@@ -658,7 +658,10 @@ describe("performance comparison", () => {
     expect(comparison.passed).toBe(false);
   });
 
-  test("evaluates column transfer equality, schema reuse, and zero main-thread conversion", () => {
+  test.each([
+    { layout: "dense", bytes: 103_165_600 },
+    { layout: "packed", bytes: 27_578_228 },
+  ])("checks exact $layout columns and schema reuse", ({ layout, bytes }) => {
     const base: PerfRunReport = {
       ...createQueueReport("base", 1),
       configuration: { ...createQueueReport("base", 1).configuration, budgetProfile: "column" },
@@ -677,6 +680,10 @@ describe("performance comparison", () => {
     const current: PerfRunReport = {
       ...base,
       commit: "current",
+      configuration:
+        layout === "packed"
+          ? { ...base.configuration, columnStorage: "packed-v1" }
+          : base.configuration,
       scenarios: [
         scenario("R1", [
           metric("heap.mainThreadPeak.bytes", [750]),
@@ -684,8 +691,8 @@ describe("performance comparison", () => {
           metric("longTask.durationMs", [105]),
           metric("worker.active.count", [1]),
           metric("worker.buildTree.count", [1]),
-          metric("worker.transfer.bytes", [103_165_600]),
-          metric("worker.numericBuffer.bytes", [103_165_600]),
+          metric("worker.transfer.bytes", [bytes]),
+          metric("worker.numericBuffer.bytes", [bytes]),
           metric("main.columnConversion.durationMs", [0]),
           metric("worker.buildColumns.durationMs", [10]),
         ]),
@@ -693,8 +700,8 @@ describe("performance comparison", () => {
           metric("heap.totalPeak.bytes", [700]),
           metric("worker.active.count", [1]),
           metric("worker.buildTree.count", [1]),
-          metric("worker.transfer.bytes", [206_331_200]),
-          metric("worker.numericBuffer.bytes", [206_331_200]),
+          metric("worker.transfer.bytes", [2 * bytes]),
+          metric("worker.numericBuffer.bytes", [2 * bytes]),
         ]),
         scenario("R3", [
           metric("chart.afterPlot.durationMs", [105]),
@@ -726,6 +733,15 @@ describe("performance comparison", () => {
     };
 
     expect(comparePerfReports(base, current, "column").passed).toBe(true);
+    const wrongLayout: PerfRunReport = {
+      ...current,
+      configuration:
+        layout === "dense"
+          ? { ...base.configuration, columnStorage: "packed-v1" }
+          : base.configuration,
+    };
+    const checks = comparePerfReports(base, wrongLayout, "column").checks;
+    expect(checks.filter(({ status }) => status === "failed")).toHaveLength(4);
   });
 
   test("rejects extra or missing field-tree builds in R1 and R2", () => {
@@ -997,7 +1013,7 @@ describe("performance comparison CLI report guard", () => {
         outputPath,
         profile: "standard",
       }),
-    ).rejects.toThrow("exactly 9 R1-R9");
+    ).rejects.toThrow("exactly 8 R1-R8");
     await expect(access(outputPath)).rejects.toBeDefined();
   });
 
@@ -1018,7 +1034,89 @@ describe("performance comparison CLI report guard", () => {
         outputPath,
         profile: "standard",
       }),
-    ).rejects.toThrow("exactly 9 R1-R9");
+    ).rejects.toThrow("exactly 8 R1-R8");
     await expect(access(outputPath)).rejects.toBeDefined();
   });
+});
+
+test("monitoring compares paired medians without enforcing a speed threshold", () => {
+  const base = createFormalReport();
+  const slower = {
+    ...base,
+    scenarios: base.scenarios.map((s) => ({
+      ...s,
+      metrics: s.metrics.map((m) => metric(m.key, [2])),
+    })),
+  };
+  expect(monitoringSummary(base, slower)).toContain(
+    "| R1 | load.session.durationMs | 1.00 | 2.00 | 100.0% |",
+  );
+  expect(() =>
+    monitoringSummary(base, { ...base, environment: { ...base.environment, cpu: "different" } }),
+  ).toThrow("environment.cpu");
+});
+
+test("monitoring keeps paired rows and standalone measurements after scenario failures", () => {
+  const report = createFormalReport();
+  const partial = { ...report, scenarios: report.scenarios.filter((s) => s.id !== "R6") };
+  const summary = monitoringSummary(partial, report);
+  expect(summary).toContain("| R6 | load.abort.durationMs | — | 1.00 | — |");
+  expect(summary).toContain("| R7 | dataset.clear.durationMs | 1.00 | 1.00 | 0.0% |");
+  expect(monitoringSummary(report, partial)).toContain(
+    "| R6 | load.abort.durationMs | 1.00 | — | — |",
+  );
+  expect(monitoringSummary(null, report)).toContain(
+    "| R1 | load.session.durationMs | — | 1.00 | — |",
+  );
+  const broken = { ...report, scenarios: report.scenarios.map((s) => ({ ...s, metrics: [] })) };
+  expect(() => monitoringSummary(report, broken)).toThrow("Missing R1");
+});
+
+const dualReport = (ts: number, wasm: number): PerfRunReport => {
+  const report = createFormalReport();
+  const load = (value: number) =>
+    scenario("R1", [
+      metric("load.session.durationMs", [value]),
+      metric("worker.numeric.durationMs", [value / 2]),
+      metric("heap.totalPeak.bytes", [2 ** 20]),
+      metric("worker.transfer.bytes", [2 ** 19]),
+    ]);
+  return {
+    ...report,
+    parserComparison: { defaultParser: "wasm", typescript: [load(ts)] },
+    scenarios: [load(wasm)],
+  };
+};
+
+test("CSV monitoring separates same-parser regressions, WASM savings and the default change", () => {
+  const current = dualReport(8, 4);
+  const output = monitoringSummary(dualReport(10, 5), current);
+  expect(output).toContain("| R1 | Load ms | 10.00 | 5.00 | 8.00 | 4.00 |");
+  expect(output).toContain("| R1 | Load ms | -20.0% | -20.0% | -50.0% |");
+  expect(output).toContain("| R1 | Transfer MiB | 0.50 | 0.50 | 0.50 | 0.50 |");
+  expect(output).not.toContain("worker.parseRows");
+  expect(monitoringSummary(null, current)).toContain("| R1 | Load ms | — | — | 8.00 | 4.00 |");
+});
+
+test("a TS-only base supplies no WASM or numeric parse baseline", () => {
+  const base: PerfRunReport = {
+    ...createFormalReport(),
+    parserComparison: { defaultParser: "ts-only", typescript: [] },
+    scenarios: [
+      scenario("R1", [
+        metric("load.session.durationMs", [20]),
+        metric("worker.parseRows.durationMs", [10]),
+      ]),
+    ],
+  };
+  const output = monitoringSummary(base, dualReport(8, 4));
+  expect(output).toContain("| R1 | Load ms | 20.00 | — | 8.00 | 4.00 |");
+  expect(output).toContain("| R1 | Load ms | -60.0% | -80.0% | -50.0% |");
+  expect(output).toContain("| R1 | Numeric parse ms | — | — | 4.00 | 2.00 |");
+});
+
+test("missing WASM measurements never substitute TS as the default", () => {
+  const output = monitoringSummary(dualReport(10, 5), { ...dualReport(8, 4), scenarios: [] });
+  expect(output).toContain("| R1 | Load ms | 10.00 | 5.00 | 8.00 | — |");
+  expect(output).toContain("| R1 | Load ms | -20.0% | — | — |");
 });

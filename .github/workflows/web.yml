@@ -1,0 +1,174 @@
+name: Web checks
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Prepare artifact paths and container identity
+        run: |
+          mkdir -p artifacts/diagnostics artifacts/perf artifacts/playwright
+          echo "CONTAINER_UID=$(id -u)" >> "$GITHUB_ENV"
+          echo "CONTAINER_GID=$(id -g)" >> "$GITHUB_ENV"
+
+      - name: Show Docker versions
+        run: |
+          docker version
+          docker compose version
+
+      - name: Build the shared dev-test image
+        id: docker_image
+        run: docker compose build workspace
+
+      - name: Align dependency volume ownership with the runner
+        run: |
+          docker compose run --rm \
+            --user 0:0 \
+            workspace sh -eu -c '
+              touch /home/node/.cache/yarn/.ci-volume-owner
+              chown -R "$1:$2" \
+                /workspace/node_modules \
+                /home/node/.cache/yarn
+            ' _ "${CONTAINER_UID}" "${CONTAINER_GID}"
+
+      - name: Enforce zero type holes
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        run: |
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace yarn check:type-holes \
+            --mode enforce \
+            --output artifacts/perf/type-holes.json
+
+      - name: Typecheck
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        run: |
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace yarn typecheck
+
+      - name: Lint
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        run: |
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace yarn lint
+
+      - name: Unit tests with WebAssembly and TypeScript
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        run: |
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace sh -ec 'yarn test:unit && ESXTOP_CSV_PARSER=js yarn test:unit'
+
+      - name: Verify the complete real-data fixture
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace yarn verify:real 2>&1 \
+            | tee artifacts/diagnostics/playwright-console.log
+
+      - name: Check chart and exports under the desktop content policy
+        run: |
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 -e TAURI_ENV_PLATFORM=linux \
+            workspace yarn playwright test tests/time-slice.spec.ts --grep "slider previews|initial desktop"
+
+      - name: Record canonical production bundle metrics
+        id: bundle_budget
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        shell: bash
+        run: |
+          set -o pipefail
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            workspace yarn build:budget \
+            --revision "${GITHUB_SHA}" \
+            --output artifacts/perf/build-budget.json 2>&1 \
+            | tee artifacts/diagnostics/build-budget-console.log
+
+      - name: Build the web application in Docker
+        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        shell: bash
+        run: |
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 \
+            -e BASE_PATH="/${GITHUB_REPOSITORY#*/}/" \
+            workspace yarn build
+
+      - name: Package the tagged Pages build
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        run: |
+          test -s dist/index.html
+          grep -Fq "src=\"/${GITHUB_REPOSITORY#*/}/assets/" dist/index.html
+          tar -czf "pages-$GITHUB_SHA.tar.gz" -C dist .
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        with:
+          name: release-pages
+          path: pages-${{ github.sha }}.tar.gz
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Collect console and Worker failure diagnostics
+        if: ${{ always() }}
+        shell: bash
+        run: |
+          : > artifacts/diagnostics/worker-failures.log
+          for log in artifacts/diagnostics/playwright-console.log; do
+            [[ -f "${log}" ]] || continue
+            grep -Eai 'worker.*(error|fail)|((error|fail).*)worker' "${log}" \
+              >> artifacts/diagnostics/worker-failures.log || true
+          done
+
+      - name: Upload build and type reports
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: web-checks-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 30
+          path: |
+            artifacts/perf/build-budget.json
+            artifacts/perf/build-budget.md
+            artifacts/perf/type-holes.json
+
+      - name: Upload Playwright and runtime diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-diagnostics-${{ github.run_attempt }}
+          if-no-files-found: warn
+          retention-days: 14
+          path: |
+            artifacts/playwright/**
+            artifacts/diagnostics/playwright-console.log
+            artifacts/diagnostics/build-budget-console.log
+            artifacts/diagnostics/worker-failures.log
+
+      - name: Stop Docker services
+        if: ${{ always() }}
+        run: docker compose down --volumes --remove-orphans

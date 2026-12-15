@@ -10,11 +10,8 @@ artifacts
 playwright-report
 test-results
 
-# Real data is supplied to dev/test containers by the Compose source bind mount.
-testdata/real/*
-!testdata/real/expected.json
-# Keep the legacy location out of transitional builds while the fixture is moved.
-src/test/esxtop_sample.csv
-
-# Native Tauri builds remain on their platform-specific CI runners.
+# Compose mounts the large fixture. Docker builds the module from source.
+tests/fixtures/esxtop_sample.csv
+wasm-csv/target
 src-tauri
+!src-tauri/tauri.conf.json

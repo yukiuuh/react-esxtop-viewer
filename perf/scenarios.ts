@@ -1,4 +1,4 @@
-import { copyFile, mkdir, mkdtemp, open, rm, stat } from "node:fs/promises";
+import { copyFile, mkdir, mkdtemp, rm } from "node:fs/promises";
 import { basename, join } from "node:path";
 import { tmpdir } from "node:os";
 import type { Browser, BrowserContext, Page } from "@playwright/test";
@@ -11,6 +11,7 @@ import type {
   PerfScenarioId,
   PerfScenarioRunCounts,
 } from "./types";
+import { numericTime, prepareParser, verifyHashes, type ParserCheck } from "./parserChecks";
 import { metricUnitForKey } from "./report";
 
 const SCENARIO_TIMEOUT_MS = 10 * 60 * 1000;
@@ -29,7 +30,6 @@ export const DEFAULT_SCENARIO_RUN_COUNTS: PerfScenarioRunCounts = {
   R6: 5,
   R7: 5,
   R8: 5,
-  R9: 10,
 };
 
 export const SMOKE_SCENARIO_RUN_COUNTS: PerfScenarioRunCounts = {
@@ -41,7 +41,6 @@ export const SMOKE_SCENARIO_RUN_COUNTS: PerfScenarioRunCounts = {
   R6: 1,
   R7: 1,
   R8: 1,
-  R9: 1,
 };
 
 export interface ScenarioMetricValue {
@@ -65,6 +64,7 @@ interface SnapshotMetricRequirements {
 }
 
 export interface PerfScenarioMeasurement {
+  parserCheck?: ParserCheck;
   resetContainerMemoryPeak(): Promise<void>;
 }
 
@@ -332,7 +332,7 @@ const loadFiles = async (page: Page, filePaths: readonly string[]): Promise<numb
 };
 
 const clearFiles = async (page: Page): Promise<void> => {
-  await page.getByTestId("file-input").setInputFiles([]);
+  await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.clearFiles());
   await waitForDatasets(page, []);
 };
 
@@ -460,8 +460,8 @@ export const retainedHeapAfterGarbageCollection = (
   return sample.usedJSHeapSize;
 };
 
-const withTemporaryFixtureCopies = async <Result>(
-  fixturePath: string,
+export const withTemporaryCsvFiles = async <Result>(
+  fixturePath: string | undefined,
   count: number,
   operation: (paths: readonly string[]) => Promise<Result>,
 ): Promise<Result> => {
@@ -471,7 +471,7 @@ const withTemporaryFixtureCopies = async <Result>(
   );
 
   try {
-    await Promise.all(copies.map((copyPath) => copyFile(fixturePath, copyPath)));
+    if (fixturePath) await Promise.all(copies.map((copyPath) => copyFile(fixturePath, copyPath)));
     return await operation(copies);
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -482,6 +482,7 @@ const runWithPage = async (
   browser: Browser,
   baseURL: string,
   operation: (page: Page) => Promise<ScenarioRunResult>,
+  parserCheck?: ParserCheck,
 ): Promise<ScenarioRunResult> => {
   const context = await browser.newContext({ acceptDownloads: true });
   let page: Page | null = null;
@@ -492,6 +493,7 @@ const runWithPage = async (
       await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
       tracing = true;
     }
+    if (parserCheck) await prepareParser(page, parserCheck);
     await openPerfApp(page, baseURL);
     const result = await operation(page);
     await assertNoRuntimeErrors(page);
@@ -556,35 +558,49 @@ const runWithPage = async (
   }
 };
 
+const runLoad = (
+  id: "R1" | "R2",
+  browser: Browser,
+  baseURL: string,
+  paths: readonly string[],
+  measurement: PerfScenarioMeasurement,
+) =>
+  runWithPage(
+    browser,
+    baseURL,
+    async (page) => {
+      await resetCollector(page, id);
+      await measurement.resetContainerMemoryPeak();
+      const totalDurationMs = await loadFiles(page, paths);
+      const snapshot = await collectorSnapshot(page);
+      const metrics = metricsFromSnapshot(snapshot, { requireLoadHeapCheckpoints: true });
+      upsertMetric(metrics, metric("load.total.durationMs", totalDurationMs));
+      const check = measurement.parserCheck;
+      if (check) {
+        upsertMetric(
+          metrics,
+          metric("worker.numeric.durationMs", numericTime(snapshot, check.parser, paths.length)),
+        );
+        if (check.verify) await verifyHashes(page, paths.length, check.verify);
+      }
+      return { metrics };
+    },
+    measurement.parserCheck,
+  );
+
 const R1: PerfScenarioDefinition = {
   id: "R1",
   name: "single real-data file load",
   run: (browser, baseURL, fixturePath, measurement) =>
-    runWithPage(browser, baseURL, async (page) => {
-      await resetCollector(page, "R1");
-      await measurement.resetContainerMemoryPeak();
-      const totalDurationMs = await loadFiles(page, [fixturePath]);
-      const snapshot = await collectorSnapshot(page);
-      const metrics = metricsFromSnapshot(snapshot, { requireLoadHeapCheckpoints: true });
-      upsertMetric(metrics, metric("load.total.durationMs", totalDurationMs));
-      return { metrics };
-    }),
+    runLoad("R1", browser, baseURL, [fixturePath], measurement),
 };
 
 const R2: PerfScenarioDefinition = {
   id: "R2",
   name: "two renamed real-data files load",
   run: (browser, baseURL, fixturePath, measurement) =>
-    withTemporaryFixtureCopies(fixturePath, 2, (copies) =>
-      runWithPage(browser, baseURL, async (page) => {
-        await resetCollector(page, "R2");
-        await measurement.resetContainerMemoryPeak();
-        const totalDurationMs = await loadFiles(page, copies);
-        const snapshot = await collectorSnapshot(page);
-        const metrics = metricsFromSnapshot(snapshot, { requireLoadHeapCheckpoints: true });
-        upsertMetric(metrics, metric("load.total.durationMs", totalDurationMs));
-        return { metrics };
-      }),
+    withTemporaryCsvFiles(fixturePath, 2, (copies) =>
+      runLoad("R2", browser, baseURL, copies, measurement),
     ),
 };
 
@@ -689,9 +705,9 @@ const R5: PerfScenarioDefinition = {
 
 const R6: PerfScenarioDefinition = {
   id: "R6",
-  name: "replace an in-flight load session",
+  name: "clear an in-flight load and open another capture",
   run: (browser, baseURL, fixturePath, measurement) =>
-    withTemporaryFixtureCopies(fixturePath, 1, (copies) =>
+    withTemporaryCsvFiles(fixturePath, 1, (copies) =>
       runWithPage(browser, baseURL, async (page) => {
         const replacement = copies[0];
         if (!replacement) throw new Error("R6 replacement fixture was not created");
@@ -703,6 +719,7 @@ const R6: PerfScenarioDefinition = {
           undefined,
           { timeout: SCENARIO_TIMEOUT_MS },
         );
+        await clearFiles(page);
         await page.getByTestId("file-input").setInputFiles(replacement);
         await page.waitForFunction(
           () => {
@@ -878,56 +895,6 @@ const R8: PerfScenarioDefinition = {
     }),
 };
 
-const R9: PerfScenarioDefinition = {
-  id: "R9",
-  name: "PNG export",
-  run: (browser, baseURL, fixturePath, measurement) =>
-    runWithPage(browser, baseURL, async (page) => {
-      await loadFiles(page, [fixturePath]);
-      await resetCollector(page, "R9");
-      await selectMetric(page, "leaf");
-      await measurement.resetContainerMemoryPeak();
-      const exportStartedAtMs = performance.now();
-      const downloadPromise = page.waitForEvent("download", { timeout: SCENARIO_TIMEOUT_MS });
-      const exportPromise = page.evaluate(async () => {
-        const driver = window.__ESXTOP_PERF_DRIVER__;
-        if (!driver) throw new Error("Performance driver is unavailable");
-        await driver.exportChart();
-      });
-      const [download] = await Promise.all([downloadPromise, exportPromise]);
-      if (download.suggestedFilename() !== "export.png") {
-        throw new Error(`R9 exported an unexpected filename: ${download.suggestedFilename()}`);
-      }
-      const downloadPath = await download.path();
-      if (downloadPath === null) throw new Error("R9 did not persist the exported PNG");
-      const exportDurationMs = performance.now() - exportStartedAtMs;
-      const imageStats = await stat(downloadPath);
-      const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10] as const;
-      const imageHeader = Buffer.alloc(pngSignature.length);
-      const imageFile = await open(downloadPath, "r");
-      let bytesRead = 0;
-      try {
-        ({ bytesRead } = await imageFile.read(imageHeader, 0, imageHeader.length, 0));
-      } finally {
-        await imageFile.close();
-      }
-      if (
-        imageStats.size <= pngSignature.length ||
-        bytesRead !== pngSignature.length ||
-        !pngSignature.every((byte, index) => imageHeader[index] === byte)
-      ) {
-        throw new Error("R9 exported an invalid or empty PNG");
-      }
-      const snapshot = await collectorSnapshot(page);
-      if (phaseDurations(snapshot, "chart.export").length !== 1) {
-        throw new Error("R9 expected exactly one successful chart export measurement");
-      }
-      const metrics = metricsFromSnapshot(snapshot);
-      upsertMetric(metrics, metric("chart.export.total.durationMs", exportDurationMs));
-      return { metrics };
-    }),
-};
-
 export const PERF_SCENARIOS: readonly PerfScenarioDefinition[] = [
   R1,
   R2,
@@ -937,5 +904,4 @@ export const PERF_SCENARIOS: readonly PerfScenarioDefinition[] = [
   R6,
   R7,
   R8,
-  R9,
 ];

@@ -1,3 +1,4 @@
+import { numericTime } from "./parserChecks";
 import { describe, expect, test } from "vite-plus/test";
 import {
   assertR3SplitInteraction,
@@ -270,4 +271,20 @@ describe("metricsFromSnapshot", () => {
     expect(metricValue(metrics, "chart.point.count")).toBe(0);
     expect(metricValue(metrics, "chart.afterPlotShapeMismatch.count")).toBe(1);
   });
+});
+
+test("CSV monitoring validates every worker and counts only numeric conversion time", () => {
+  const sample = (parser: "js" | "wasm" | "bytes", wasmBytes = 0) => ({
+    ...duration("worker.buildColumns", 100),
+    csv: { parser, wasmBytes, numericMs: 8, inputMs: 1, inputBytes: 100, scratchBytes: 20 },
+  });
+  const wasm = sample("wasm", 1024);
+  const fallback = sample("bytes");
+  expect(numericTime(snapshot([wasm, wasm]), "wasm", 2)).toBe(16);
+  expect(numericTime(snapshot([sample("js")]), "js", 1)).toBe(8);
+  expect(numericTime(snapshot([fallback]), "bytes", 1)).toBe(8);
+  expect(() => numericTime(snapshot([wasm, fallback]), "wasm", 2)).toThrow("observed bytes");
+  expect(() => numericTime(snapshot([fallback]), "js", 1)).toThrow("observed bytes");
+  expect(() => numericTime(snapshot([sample("wasm")]), "wasm", 1)).toThrow("allocation");
+  expect(() => numericTime(snapshot([wasm]), "wasm", 2)).toThrow("each file");
 });

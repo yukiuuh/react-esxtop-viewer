@@ -1,6 +1,6 @@
 {
   "name": "esxtop-viewer",
-  "version": "0.4.2",
+  "version": "0.5.0",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -12,7 +12,7 @@
     "check:type-holes": "tsx scripts/check-type-holes.ts --mode enforce",
     "test:unit": "vp test",
     "fixture:update": "tsx scripts/update-real-fixture.ts",
-    "verify:real": "playwright test tests/real-data.spec.ts --workers=1",
+    "verify:real": "playwright test tests/real-data.spec.ts tests/time-slice.spec.ts tests/manage-files.spec.ts --workers=1",
     "perf:real": "tsx perf/run.ts",
     "perf:compare": "tsx perf/compare.ts",
     "perf:update-baseline": "tsx perf/update-baseline.ts",
@@ -27,35 +27,37 @@
     "@cds/react": "6.16.1",
     "@clr/ui": "^15.14.8",
     "@tanstack/react-virtual": "^3.13.22",
-    "@tauri-apps/api": "^2.10.1",
-    "@tauri-apps/plugin-dialog": "~2.6.0",
-    "@tauri-apps/plugin-fs": "~2.4.5",
+    "@tauri-apps/api": "2.13.0",
+    "@tauri-apps/plugin-dialog": "2.9.0",
+    "@tauri-apps/plugin-fs": "2.8.0",
+    "client-zip": "2.5.0",
     "modern-normalize": "^3.0.1",
     "plotly.js-dist-min": "^2.35.3",
+    "plotly.js-strict-dist-min": "2.35.3",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "react-plotly.js": "^2.6.0"
   },
   "devDependencies": {
     "@playwright/test": "1.62.1",
-    "@tauri-apps/cli": "^2.10.1",
+    "@tauri-apps/cli": "2.13.1",
     "@types/node": "^25.5.0",
     "@types/plotly.js": "^2.35.14",
     "@types/react": "^18.3.28",
     "@types/react-dom": "^18.3.7",
     "@types/react-plotly.js": "^2.6.4",
     "@vitejs/plugin-react": "^6.0.1",
+    "fflate": "0.8.4",
     "tsx": "4.23.13",
     "typescript": "^5.9.3",
-    "vite": "npm:@voidzero-dev/vite-plus-core@0.1.11",
-    "vite-plus": "0.1.11",
-    "vitest": "npm:@voidzero-dev/vite-plus-test@0.1.11"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000",
+    "vite-plus": "1.10.0",
+    "vitest": "5.1.2"
   },
   "resolutions": {
     "@types/plotly.js": "2.35.14",
     "@types/react": "18.3.28",
-    "vite": "npm:@voidzero-dev/vite-plus-core@0.1.11",
-    "vitest": "npm:@voidzero-dev/vite-plus-test@0.1.11"
+    "vite": "npm:@voidzero-dev/vite-plus-core@8.4.2000"
   },
   "packageManager": "yarn@1.22.22"
 }
