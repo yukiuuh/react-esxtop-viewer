@@ -1197,10 +1197,10 @@ playwright@1.62.1:
   optionalDependencies:
     fsevents "2.3.2"
 
-plotly.js-dist-min@^2.35.3:
-  version "2.35.3"
-  resolved "https://registry.yarnpkg.com/plotly.js-dist-min/-/plotly.js-dist-min-2.35.3.tgz#b80c79546fe21c1f585657b59d80caf1a0d8f563"
-  integrity sha512-sz2HLP8gkysLx/BanM2PtJTtZ1PLPwdHwMWNri2YxLBy3IOeuDsVQtlmWa4hoK3j/fi4naaD3uZJqH5ozM3zGg==
+plotly.js-dist-min@^4.3.1:
+  version "4.3.1"
+  resolved "https://registry.yarnpkg.com/plotly.js-dist-min/-/plotly.js-dist-min-4.3.1.tgz#309dbaea66c1e02985b11c33529ed276be96e2e7"
+  integrity sha512-l+I30mRR6RGc531WCrXHl2E8K17lVvsWBQFkYzz870FudpGLY3g3W/fgU97fP1Pt2fZXAV90miV56AvMufA9Eg==
 
 plotly.js-strict-dist-min@2.35.3:
   version "2.35.3"
