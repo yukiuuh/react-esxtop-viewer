@@ -99,6 +99,13 @@ jobs:
             workspace yarn verify:real 2>&1 \
             | tee artifacts/diagnostics/playwright-console.log
 
+      - name: Check chart and exports under the desktop content policy
+        run: |
+          docker compose run --rm \
+            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
+            -e CI=1 -e TAURI_ENV_PLATFORM=linux \
+            workspace yarn playwright test tests/time-slice.spec.ts --grep "slider previews"
+
       - name: Record canonical production bundle metrics
         id: bundle_budget
         if: ${{ always() && steps.docker_image.outcome == 'success' }}

@@ -1202,6 +1202,11 @@ plotly.js-dist-min@^2.35.3:
   resolved "https://registry.yarnpkg.com/plotly.js-dist-min/-/plotly.js-dist-min-2.35.3.tgz#b80c79546fe21c1f585657b59d80caf1a0d8f563"
   integrity sha512-sz2HLP8gkysLx/BanM2PtJTtZ1PLPwdHwMWNri2YxLBy3IOeuDsVQtlmWa4hoK3j/fi4naaD3uZJqH5ozM3zGg==
 
+plotly.js-strict-dist-min@2.35.3:
+  version "2.35.3"
+  resolved "https://registry.npmjs.org/plotly.js-strict-dist-min/-/plotly.js-strict-dist-min-2.35.3.tgz#1acc3b5e3bb16c0c52bbab09470547860776e097"
+  integrity sha512-KnEoXkTQSiujSMXaoNadjOB//2U9llkGKef0znBZOUwZb17oiu1twH73ZDcrzQ9g86DsOaIm2GEc9c8AYtiKfw==
+
 pngjs@^7.0.0:
   version "7.0.0"
   resolved "https://registry.yarnpkg.com/pngjs/-/pngjs-7.0.0.tgz#a8b7446020ebbc6ac739db6c5415a65d17090e26"

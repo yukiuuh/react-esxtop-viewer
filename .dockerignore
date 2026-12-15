@@ -14,3 +14,4 @@ test-results
 tests/fixtures/esxtop_sample.csv
 wasm-csv/target
 src-tauri
+!src-tauri/tauri.conf.json

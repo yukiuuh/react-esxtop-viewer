@@ -3,7 +3,9 @@ import { readFileSync } from "node:fs";
 import { defineConfig } from "vite-plus";
 import react from "@vitejs/plugin-react";
 import packageJson from "./package.json" with { type: "json" };
+import tauriConfig from "./src-tauri/tauri.conf.json" with { type: "json" };
 
+const desktop = Boolean(process.env["TAURI_ENV_PLATFORM"]);
 const appVersion = packageJson.version;
 
 const basePath = process.env["BASE_PATH"];
@@ -36,6 +38,15 @@ const csvWasm = csvParser === "wasm" ? loadCsvWasm() : "";
 // https://vitejs.dev/config/
 export default defineConfig({
   plugins: [react()],
+  // Tauri CSP blocks dynamic code generation in the standard WebGL bundle.
+  resolve: {
+    alias: desktop
+      ? { "plotly.js-dist-min": "plotly.js-strict-dist-min" }
+      : {},
+  },
+  preview: {
+    headers: desktop ? { "Content-Security-Policy": tauriConfig.app.security.csp } : {},
+  },
   base: basePath ?? "",
   build: {
     cssMinify: false,
