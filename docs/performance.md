@@ -48,6 +48,8 @@ Use **Desktop builds → Run workflow** to test one OS. Linux runs the built app
 - A `v<version>` tag on a commit in `main` creates a draft release with desktop installers and `pages-<commit>.tar.gz` after web, desktop, runtime image, security and smoke checks pass.
 - Publish the draft as a stable release to deploy the attached Pages build. The `github-pages` environment must allow `v*` tags. If deployment fails, rerun the Pages workflow for that release.
 
+For branch protection, require the GitHub Actions check **PR checks** and enable **Require branches to be up to date before merging** on `main`. The check compares the plan with each job’s result. Only planned skips are accepted. After a base change, update the PR branch to trigger a fresh run. Rerunning the original workflow uses its original revisions.
+
 PR benchmarks run the base and proposed merge sequentially on one runner using the candidate’s Playwright browser. Reports must match on Chromium and Node versions. Only reference runs require the versions in `perf/environment.json`. To compare manually, select **CI → Run workflow → compare**, choose the candidate ref and enter the base revision.
 
 - R1 (one file) and R2 (two files) alternate TypeScript and WASM in the same build. Warm-ups compare decoded values, timestamps, headers, fields and trees. R1 also blocks WASM compilation with parallel loading off to verify the TypeScript fallback. Each timed import checks which parser ran.

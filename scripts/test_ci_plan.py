@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from ci_plan import FULL, pr_checks, select
+from ci_plan import FULL, expected_results, pr_checks, select, verify_results
 
 
 class PlanTests(unittest.TestCase):
@@ -51,3 +51,36 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(select("workflow_dispatch", "", "all"), FULL | {"runtime"})
         for suite in ("web", "desktop", "compare", "runtime", "smoke"):
             self.assertEqual(select("workflow_dispatch", "", suite), {suite})
+
+
+class RequiredChecksTests(unittest.TestCase):
+    def test_only_planned_skips_are_allowed(self):
+        for jobs in (set(), {"runtime"}, {"web", "smoke"}, {"desktop"}, FULL, FULL | {"runtime"}):
+            expected = expected_results(jobs)
+            needs = {name: {"result": value} for name, value in expected.items()}
+            needs["plan"]["outputs"] = {"expected": json.dumps(expected)}
+            verify_results(needs)
+            for name, job in needs.items():
+                for result in ("failure", "cancelled", "skipped", "success"):
+                    if result != job["result"]:
+                        with self.subTest(jobs=jobs, name=name, result=result):
+                            with self.assertRaises(SystemExit):
+                                verify_results({**needs, name: {**job, "result": result}})
+
+    def test_missing_results_or_plan(self):
+        with self.assertRaises(KeyError):
+            verify_results({"plan": {"outputs": {}}})
+        with self.assertRaises(SystemExit):
+            verify_results({"plan": {"result": "success", "outputs": {
+                "expected": json.dumps(expected_results(FULL))
+            }}})
+
+    def test_required_jobs(self):
+        for selection in (set(), {"smoke"}, {"compare"}):
+            results = expected_results(selection)
+            self.assertEqual(results["security"], "success")
+            self.assertEqual(results["plan"], "success")
+            self.assertEqual(results["performance"], "success" if selection else "skipped")
+        for selection in ({"unknown"}, {"smoke", "compare"}):
+            with self.assertRaises(ValueError):
+                expected_results(selection)

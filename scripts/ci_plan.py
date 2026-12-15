@@ -4,6 +4,7 @@ import json
 import os
 import re
 import subprocess
+import sys
 
 FULL = {"web", "desktop", "compare"}
 SUITES = {
@@ -93,9 +94,32 @@ def select(event, ref, suite):
     raise ValueError(event)
 
 
+def expected_results(jobs):
+    if jobs - {"web", "desktop", "runtime", "compare", "smoke"} or {"compare", "smoke"} <= jobs:
+        raise ValueError(f"Invalid CI selection: {jobs}")
+    required = {"plan", "security"} | jobs
+    if jobs & {"smoke", "compare"}:
+        required.add("performance")
+    return {
+        name: "success" if name in required else "skipped"
+        for name in ("plan", "security", "web", "desktop", "performance", "runtime")
+    }
+
+
+def verify_results(needs):
+    expected = json.loads(needs["plan"]["outputs"]["expected"])
+    actual = {name: job["result"] for name, job in needs.items()}
+    if actual != expected:
+        raise SystemExit(f"PR checks failed. Expected {expected}, got {actual}")
+
+
 if __name__ == "__main__":
+    if sys.argv[1:] == ["--verify"]:
+        verify_results(json.loads(os.environ["CI_NEEDS"]))
+        sys.exit(0)
     jobs = select(os.environ["GITHUB_EVENT_NAME"], os.environ["GITHUB_REF"], os.getenv("SUITE"))
     print("Selected checks:", "security", *sorted(jobs))
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        print("expected=" + json.dumps(expected_results(jobs)), file=output)
         for job in sorted(jobs):
             print(f"{job}=true", file=output)
