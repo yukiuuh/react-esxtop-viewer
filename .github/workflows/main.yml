@@ -1,252 +1,110 @@
-name: CI and deploy static content to Pages
+name: CI
 
 on:
-  push:
-    branches: ["**"]
   pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+    tags: ["v*"]
+  schedule:
+    - cron: "17 3 * * 1"
   workflow_dispatch:
+    inputs:
+      suite:
+        type: choice
+        options: [web, desktop, smoke, compare, all]
+        default: web
+        required: true
+      base:
+        description: Base revision for compare or all (candidate is the selected ref)
+        type: string
+        default: main
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-pages-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: ci-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref) || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main') }}
 
 jobs:
+  plan:
+    runs-on: ubuntu-slim
+    outputs:
+      suite: ${{ steps.select.outputs.suite }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+          sparse-checkout: README.md
+          sparse-checkout-cone-mode: false
+      - id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          SUITE: ${{ inputs.suite }}
+        run: |
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              SUITE=all
+              if git diff --quiet --no-renames "$BASE" HEAD -- . ':!docs/**' ':!*.md'; then
+                SUITE=docs
+              fi ;;
+            push)
+              SUITE=web
+              if [[ "$GITHUB_REF" == refs/tags/v* ]]; then SUITE=release; fi ;;
+            schedule) SUITE=smoke ;;
+            workflow_dispatch) ;;
+            *) exit 1 ;;
+          esac
+          echo "suite=$SUITE" >> "$GITHUB_OUTPUT"
+
   security:
     uses: ./.github/workflows/security.yml
 
-  ci:
-    name: Docker checks and performance monitoring
-    runs-on: ubuntu-latest
-    timeout-minutes: 180
-    env:
-      # GitHub-hosted results are trend data only. Formal baselines use compose.perf.yaml defaults.
-      PERF_CPUSET: "0-1"
-      PERF_LOGICAL_CPU_COUNT: "2"
-      PERF_MEMORY_LIMIT: 6g
-      PERF_MEMORY_BYTES: "6442450944"
+  web:
+    needs: plan
+    if: contains(fromJSON('["web","all","release"]'), needs.plan.outputs.suite)
+    uses: ./.github/workflows/web.yml
 
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
+  desktop:
+    needs: plan
+    if: contains(fromJSON('["desktop","all","release"]'), needs.plan.outputs.suite)
+    uses: ./.github/workflows/tauri.yml
 
-      - name: Prepare artifact paths and container identity
-        run: |
-          mkdir -p artifacts/diagnostics artifacts/perf artifacts/playwright
-          echo "CONTAINER_UID=$(id -u)" >> "$GITHUB_ENV"
-          echo "CONTAINER_GID=$(id -g)" >> "$GITHUB_ENV"
+  performance:
+    needs: plan
+    if: contains(fromJSON('["smoke","compare","all","release"]'), needs.plan.outputs.suite)
+    uses: ./.github/workflows/performance.yml
+    with:
+      base: ${{ github.event.pull_request.base.sha || ((inputs.suite == 'compare' || inputs.suite == 'all') && (inputs.base || 'main')) || '' }}
 
-      - name: Show Docker versions
-        run: |
-          docker version
-          docker compose version
-
-      - name: Build the shared dev-test image
-        id: docker_image
-        run: docker compose build workspace
-
-      - name: Align dependency volume ownership with the runner
-        run: |
-          docker compose run --rm \
-            --user 0:0 \
-            workspace sh -eu -c '
-              touch /home/node/.cache/yarn/.ci-volume-owner
-              chown -R "$1:$2" \
-                /workspace/node_modules \
-                /home/node/.cache/yarn
-            ' _ "${CONTAINER_UID}" "${CONTAINER_GID}"
-
-      - name: Enforce zero type holes
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
-        run: |
-          docker compose run --rm \
-            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
-            -e CI=1 \
-            workspace yarn check:type-holes \
-            --mode enforce \
-            --output artifacts/perf/type-holes.json
-
-      - name: Typecheck
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
-        run: |
-          docker compose run --rm \
-            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
-            -e CI=1 \
-            workspace yarn typecheck
-
-      - name: Lint
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
-        run: |
-          docker compose run --rm \
-            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
-            -e CI=1 \
-            workspace yarn lint
-
-      - name: Unit tests with WebAssembly and TypeScript
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
-        run: |
-          docker compose run --rm \
-            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
-            -e CI=1 \
-            workspace sh -ec 'yarn test:unit && ESXTOP_CSV_PARSER=js yarn test:unit'
-
-      - name: Verify the complete real-data fixture
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -o pipefail
-          docker compose run --rm \
-            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
-            -e CI=1 \
-            workspace yarn verify:real 2>&1 \
-            | tee artifacts/diagnostics/playwright-console.log
-
-      - name: Check chart and exports under the desktop content policy
-        run: |
-          docker compose run --rm \
-            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
-            -e CI=1 -e TAURI_ENV_PLATFORM=linux \
-            workspace yarn playwright test tests/time-slice.spec.ts --grep "slider previews"
-
-      - name: Record canonical production bundle metrics
-        id: bundle_budget
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -o pipefail
-          docker compose run --rm \
-            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
-            -e CI=1 \
-            workspace yarn build:budget \
-            --revision "${GITHUB_SHA}" \
-            --output artifacts/perf/build-budget.json 2>&1 \
-            | tee artifacts/diagnostics/build-budget-console.log
-
-      - name: Build the web application in Docker
-        id: web_build
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
-        shell: bash
-        run: |
-          pages_base_path=""
-          if [[ "${GITHUB_EVENT_NAME}" == "push" && "${GITHUB_REF}" == "refs/heads/main" ]]; then
-            pages_base_path="${GITHUB_REPOSITORY#*/}"
-          fi
-          docker compose run --rm \
-            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
-            -e CI=1 \
-            -e BASE_PATH="${pages_base_path}" \
-            workspace yarn build
-
-      - name: Upload Pages artifact
-        if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && steps.web_build.outcome == 'success' }}
-        uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5.0.0
-        with:
-          path: ./dist
-
-      - name: Record the GitHub-hosted monitoring environment
-        id: perf_environment
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
-        run: |
-          docker compose -f compose.yaml -f compose.perf.yaml run --rm \
-            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
-            -e PERF_LOGICAL_CPU_COUNT \
-            -e PERF_MEMORY_BYTES \
-            workspace node --input-type=module --eval '
-              import { readFile, writeFile } from "node:fs/promises";
-              import os from "node:os";
-              const path = "perf/environment.json";
-              const current = JSON.parse(await readFile(path, "utf8"));
-              const cpu = os.cpus()[0]?.model ?? "unknown";
-              const monitoring = {
-                ...current,
-                profile: "github-hosted-monitoring",
-                cpu,
-                logicalCpuCount: Number(process.env.PERF_LOGICAL_CPU_COUNT),
-                memoryBytes: Number(process.env.PERF_MEMORY_BYTES),
-              };
-              await writeFile(path, `${JSON.stringify(monitoring, null, 2)}\n`, "utf8");
-            '
-
-      - name: Run R1-R8 performance monitoring
-        id: performance
-        if: ${{ always() && steps.docker_image.outcome == 'success' && steps.perf_environment.outcome == 'success' }}
-        shell: bash
-        run: |
-          set -o pipefail
-          docker compose -f compose.yaml -f compose.perf.yaml run --rm \
-            --user "${CONTAINER_UID}:${CONTAINER_GID}" \
-            -e CI=1 \
-            -e PERF_TRACE_FAILURES=1 \
-            -e PERF_REVISION="${GITHUB_SHA}" \
-            workspace yarn perf:real \
-            --output artifacts/perf/current.json 2>&1 \
-            | tee artifacts/diagnostics/perf-console.log
-
-      - name: Collect console and Worker failure diagnostics
-        if: ${{ always() }}
-        shell: bash
-        run: |
-          : > artifacts/diagnostics/worker-failures.log
-          for log in \
-            artifacts/diagnostics/playwright-console.log \
-            artifacts/diagnostics/perf-console.log
-          do
-            [[ -f "${log}" ]] || continue
-            grep -Eai 'worker.*(error|fail)|((error|fail).*)worker' "${log}" \
-              >> artifacts/diagnostics/worker-failures.log || true
-          done
-
-      - name: Upload performance report
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: performance-monitoring-${{ github.run_attempt }}
-          if-no-files-found: warn
-          retention-days: 30
-          path: |
-            artifacts/perf/current.json
-            artifacts/perf/current.md
-            artifacts/perf/build-budget.json
-            artifacts/perf/build-budget.md
-            artifacts/perf/type-holes.json
-
-      - name: Upload Playwright and runtime diagnostics
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: playwright-diagnostics-${{ github.run_attempt }}
-          if-no-files-found: warn
-          retention-days: 14
-          path: |
-            artifacts/playwright/**
-            artifacts/diagnostics/playwright-console.log
-            artifacts/diagnostics/build-budget-console.log
-            artifacts/diagnostics/perf-console.log
-            artifacts/diagnostics/worker-failures.log
-
-      - name: Stop Docker services
-        if: ${{ always() }}
-        run: docker compose down --volumes --remove-orphans
-
-  deploy:
-    name: Deploy GitHub Pages
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.ci.result == 'success' }}
-    needs: [ci, security]
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+  draft:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [web, security, desktop, performance]
     runs-on: ubuntu-slim
     permissions:
-      pages: write
-      id-token: write
-
+      actions: read
+      contents: write
     steps:
-      - name: Deploy to GitHub Pages
-        id: deployment
-        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
+          pattern: desktop-*
+          path: bundles
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-pages
+      - name: Create draft from the tagged main commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_SHA...main" --jq .status)
+          [[ "$status" == "identical" || "$status" == "ahead" ]]
+          shopt -s globstar nullglob
+          files=(bundles/**/*.{dmg,deb,rpm,AppImage,msi,exe})
+          (( ${#files[@]} >= 4 ))
+          test -s "pages-$GITHUB_SHA.tar.gz"
+          gh release create "$GITHUB_REF_NAME" "pages-$GITHUB_SHA.tar.gz" "${files[@]}" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --draft --generate-notes --title "$GITHUB_REF_NAME"

@@ -34,6 +34,23 @@ Outside Docker, install rustup. Vite runs Cargo with the [pinned toolchain](../w
 
 Under **Settings → CSV parser**, choose **TypeScript** to bypass WebAssembly. Filter the browser console for `[esxtop:csv]`. The final `Parsed` message reports `parser=wasm` for WebAssembly and `parser=js` for TypeScript. If WebAssembly initialization fails, the worker logs the cause and continues in TypeScript (`parser=bytes`).
 
+## Desktop versions
+
+Keep `package.json` and the application package in `src-tauri/Cargo.toml` and `Cargo.lock` in sync. Run `python3 scripts/check-version.py` with Python 3.11 or later. Tauri reads the display version from `package.json`.
+
+## Continuous integration
+
+- Pull requests into `main` run web checks, desktop builds and a paired R1–R8 benchmark. Documentation-only PRs run dependency and version checks only.
+- Pushes to `main` run web and security checks without deploying. Weekly runs check dependencies and versions and run R1–R8 once after warm-up.
+- A `v<version>` tag on a commit in `main` creates a draft release with desktop installers and `pages-<commit>.tar.gz` after web, desktop, security and smoke checks pass.
+- Publish the draft as a stable release to deploy the attached Pages build. The `github-pages` environment must allow `v*` tags. If deployment fails, rerun the Pages workflow for that release.
+
+PR benchmarks run the base and proposed merge sequentially on one runner. To compare manually, select **CI → Run workflow → compare**, choose the candidate ref and enter the base revision.
+
+- R1 (one file) and R2 (two files) alternate TypeScript and WASM in the same build. Warm-ups compare decoded values, timestamps, headers, fields and trees. R1 also blocks WASM compilation with parallel loading off to verify the TypeScript fallback. Each timed import checks which parser ran.
+- R3–R8 use the default parser. The summary shows medians and advisory changes. A dash means no comparable value. Numeric parse time sums conversion work across streams. Peak memory covers the container.
+- A failed measurement leaves other results available. Base failures produce a warning. Candidate failures fail the job.
+
 ## CSV import benchmarks
 
 Run the sample or the [generated matrix](../perf/csvMatrix.ts) in Chromium. To measure TypeScript alone, add `-e ESXTOP_CSV_PARSER=js` before `workspace`.
