@@ -1,3 +1,4 @@
+import { monitoringSummary } from "./monitor";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -1036,4 +1037,86 @@ describe("performance comparison CLI report guard", () => {
     ).rejects.toThrow("exactly 8 R1-R8");
     await expect(access(outputPath)).rejects.toBeDefined();
   });
+});
+
+test("monitoring compares paired medians without enforcing a speed threshold", () => {
+  const base = createFormalReport();
+  const slower = {
+    ...base,
+    scenarios: base.scenarios.map((s) => ({
+      ...s,
+      metrics: s.metrics.map((m) => metric(m.key, [2])),
+    })),
+  };
+  expect(monitoringSummary(base, slower)).toContain(
+    "| R1 | load.session.durationMs | 1.00 | 2.00 | 100.0% |",
+  );
+  expect(() =>
+    monitoringSummary(base, { ...base, environment: { ...base.environment, cpu: "different" } }),
+  ).toThrow("environment.cpu");
+});
+
+test("monitoring keeps paired rows and standalone measurements after scenario failures", () => {
+  const report = createFormalReport();
+  const partial = { ...report, scenarios: report.scenarios.filter((s) => s.id !== "R6") };
+  const summary = monitoringSummary(partial, report);
+  expect(summary).toContain("| R6 | load.abort.durationMs | — | 1.00 | — |");
+  expect(summary).toContain("| R7 | dataset.clear.durationMs | 1.00 | 1.00 | 0.0% |");
+  expect(monitoringSummary(report, partial)).toContain(
+    "| R6 | load.abort.durationMs | 1.00 | — | — |",
+  );
+  expect(monitoringSummary(null, report)).toContain(
+    "| R1 | load.session.durationMs | — | 1.00 | — |",
+  );
+  const broken = { ...report, scenarios: report.scenarios.map((s) => ({ ...s, metrics: [] })) };
+  expect(() => monitoringSummary(report, broken)).toThrow("Missing R1");
+});
+
+const dualReport = (ts: number, wasm: number): PerfRunReport => {
+  const report = createFormalReport();
+  const load = (value: number) =>
+    scenario("R1", [
+      metric("load.session.durationMs", [value]),
+      metric("worker.numeric.durationMs", [value / 2]),
+      metric("heap.totalPeak.bytes", [2 ** 20]),
+      metric("worker.transfer.bytes", [2 ** 19]),
+    ]);
+  return {
+    ...report,
+    parserComparison: { defaultParser: "wasm", typescript: [load(ts)] },
+    scenarios: [load(wasm)],
+  };
+};
+
+test("CSV monitoring separates same-parser regressions, WASM savings and the default change", () => {
+  const current = dualReport(8, 4);
+  const output = monitoringSummary(dualReport(10, 5), current);
+  expect(output).toContain("| R1 | Load ms | 10.00 | 5.00 | 8.00 | 4.00 |");
+  expect(output).toContain("| R1 | Load ms | -20.0% | -20.0% | -50.0% |");
+  expect(output).toContain("| R1 | Transfer MiB | 0.50 | 0.50 | 0.50 | 0.50 |");
+  expect(output).not.toContain("worker.parseRows");
+  expect(monitoringSummary(null, current)).toContain("| R1 | Load ms | — | — | 8.00 | 4.00 |");
+});
+
+test("a TS-only base supplies no WASM or numeric parse baseline", () => {
+  const base: PerfRunReport = {
+    ...createFormalReport(),
+    parserComparison: { defaultParser: "ts-only", typescript: [] },
+    scenarios: [
+      scenario("R1", [
+        metric("load.session.durationMs", [20]),
+        metric("worker.parseRows.durationMs", [10]),
+      ]),
+    ],
+  };
+  const output = monitoringSummary(base, dualReport(8, 4));
+  expect(output).toContain("| R1 | Load ms | 20.00 | — | 8.00 | 4.00 |");
+  expect(output).toContain("| R1 | Load ms | -60.0% | -80.0% | -50.0% |");
+  expect(output).toContain("| R1 | Numeric parse ms | — | — | 4.00 | 2.00 |");
+});
+
+test("missing WASM measurements never substitute TS as the default", () => {
+  const output = monitoringSummary(dualReport(10, 5), { ...dualReport(8, 4), scenarios: [] });
+  expect(output).toContain("| R1 | Load ms | 10.00 | 5.00 | 8.00 | — |");
+  expect(output).toContain("| R1 | Load ms | -20.0% | — | — |");
 });

@@ -11,6 +11,7 @@ import type {
   PerfScenarioId,
   PerfScenarioRunCounts,
 } from "./types";
+import { numericTime, prepareParser, verifyHashes, type ParserCheck } from "./parserChecks";
 import { metricUnitForKey } from "./report";
 
 const SCENARIO_TIMEOUT_MS = 10 * 60 * 1000;
@@ -63,6 +64,7 @@ interface SnapshotMetricRequirements {
 }
 
 export interface PerfScenarioMeasurement {
+  parserCheck?: ParserCheck;
   resetContainerMemoryPeak(): Promise<void>;
 }
 
@@ -480,6 +482,7 @@ const runWithPage = async (
   browser: Browser,
   baseURL: string,
   operation: (page: Page) => Promise<ScenarioRunResult>,
+  parserCheck?: ParserCheck,
 ): Promise<ScenarioRunResult> => {
   const context = await browser.newContext({ acceptDownloads: true });
   let page: Page | null = null;
@@ -490,6 +493,7 @@ const runWithPage = async (
       await context.tracing.start({ screenshots: true, snapshots: true, sources: true });
       tracing = true;
     }
+    if (parserCheck) await prepareParser(page, parserCheck);
     await openPerfApp(page, baseURL);
     const result = await operation(page);
     await assertNoRuntimeErrors(page);
@@ -554,19 +558,41 @@ const runWithPage = async (
   }
 };
 
+const runLoad = (
+  id: "R1" | "R2",
+  browser: Browser,
+  baseURL: string,
+  paths: readonly string[],
+  measurement: PerfScenarioMeasurement,
+) =>
+  runWithPage(
+    browser,
+    baseURL,
+    async (page) => {
+      await resetCollector(page, id);
+      await measurement.resetContainerMemoryPeak();
+      const totalDurationMs = await loadFiles(page, paths);
+      const snapshot = await collectorSnapshot(page);
+      const metrics = metricsFromSnapshot(snapshot, { requireLoadHeapCheckpoints: true });
+      upsertMetric(metrics, metric("load.total.durationMs", totalDurationMs));
+      const check = measurement.parserCheck;
+      if (check) {
+        upsertMetric(
+          metrics,
+          metric("worker.numeric.durationMs", numericTime(snapshot, check.parser, paths.length)),
+        );
+        if (check.verify) await verifyHashes(page, paths.length, check.verify);
+      }
+      return { metrics };
+    },
+    measurement.parserCheck,
+  );
+
 const R1: PerfScenarioDefinition = {
   id: "R1",
   name: "single real-data file load",
   run: (browser, baseURL, fixturePath, measurement) =>
-    runWithPage(browser, baseURL, async (page) => {
-      await resetCollector(page, "R1");
-      await measurement.resetContainerMemoryPeak();
-      const totalDurationMs = await loadFiles(page, [fixturePath]);
-      const snapshot = await collectorSnapshot(page);
-      const metrics = metricsFromSnapshot(snapshot, { requireLoadHeapCheckpoints: true });
-      upsertMetric(metrics, metric("load.total.durationMs", totalDurationMs));
-      return { metrics };
-    }),
+    runLoad("R1", browser, baseURL, [fixturePath], measurement),
 };
 
 const R2: PerfScenarioDefinition = {
@@ -574,15 +600,7 @@ const R2: PerfScenarioDefinition = {
   name: "two renamed real-data files load",
   run: (browser, baseURL, fixturePath, measurement) =>
     withTemporaryCsvFiles(fixturePath, 2, (copies) =>
-      runWithPage(browser, baseURL, async (page) => {
-        await resetCollector(page, "R2");
-        await measurement.resetContainerMemoryPeak();
-        const totalDurationMs = await loadFiles(page, copies);
-        const snapshot = await collectorSnapshot(page);
-        const metrics = metricsFromSnapshot(snapshot, { requireLoadHeapCheckpoints: true });
-        upsertMetric(metrics, metric("load.total.durationMs", totalDurationMs));
-        return { metrics };
-      }),
+      runLoad("R2", browser, baseURL, copies, measurement),
     ),
 };
 

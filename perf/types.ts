@@ -177,6 +177,7 @@ export type PerfScenarioId = (typeof PERF_SCENARIO_IDS)[number];
 
 export type PerfMetricKey =
   | `${PerfPhase}.durationMs`
+  | "worker.numeric.durationMs"
   | "load.total.durationMs"
   | "load.staleCommit.count"
   | "load.replacementOwnsFinal.count"
@@ -235,6 +236,7 @@ export interface PerfMetricSummary {
 }
 
 export interface PerfScenarioReport {
+  readonly parser?: "js" | "wasm";
   readonly id: PerfScenarioId;
   readonly name: string;
   readonly warmupRuns: number;
@@ -344,6 +346,10 @@ export interface PerfRunReport {
   readonly environment: PerfEnvironment;
   readonly provenance: PerfRunProvenance;
   readonly configuration: PerfRunConfiguration;
+  readonly parserComparison?: {
+    readonly defaultParser: "wasm" | "ts-only";
+    readonly typescript: readonly PerfScenarioReport[];
+  };
   readonly scenarios: readonly PerfScenarioReport[];
   readonly typeHoleAudit: TypeHoleAuditReport | null;
 }

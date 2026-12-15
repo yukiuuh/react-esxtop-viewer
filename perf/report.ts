@@ -175,7 +175,7 @@ export const formatPerfReportMarkdown = (report: PerfRunReport): string => {
     "|---|---|---|---:|---:|---:|---:|---:|---:|",
   ];
 
-  for (const scenario of report.scenarios) {
+  for (const scenario of [...report.scenarios, ...(report.parserComparison?.typescript ?? [])]) {
     for (const metric of scenario.metrics) {
       const statistics = metric.statistics;
       lines.push(
@@ -285,6 +285,7 @@ const isScenario = (value: JsonValue): boolean => {
   }
   return (
     isScenarioId(value["id"]) &&
+    (value["parser"] === undefined || value["parser"] === "js" || value["parser"] === "wasm") &&
     isString(value["name"]) &&
     isNumber(value["warmupRuns"]) &&
     isNumber(value["measuredRuns"]) &&
@@ -373,6 +374,12 @@ const isPerfRunReport = (value: JsonValue): boolean => {
     isEnvironment(value["environment"]) &&
     isProvenance(value["provenance"]) &&
     isConfiguration(value["configuration"]) &&
+    (value["parserComparison"] === undefined ||
+      (isJsonObject(value["parserComparison"]) &&
+        (value["parserComparison"]["defaultParser"] === "wasm" ||
+          value["parserComparison"]["defaultParser"] === "ts-only") &&
+        Array.isArray(value["parserComparison"]["typescript"]) &&
+        value["parserComparison"]["typescript"].every(isScenario))) &&
     Array.isArray(value["scenarios"]) &&
     value["scenarios"].every(isScenario) &&
     (value["typeHoleAudit"] === null || isTypeHoleAudit(value["typeHoleAudit"]))

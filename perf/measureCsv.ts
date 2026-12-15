@@ -15,7 +15,7 @@ declare global {
 
 // Capture and hash only on unmeasured warm-ups. Compare the entire logical
 // payload including missing values, signed zero, and the trailing empty field.
-const captureTransfers = async (page: Page) => {
+export const captureTransfers = async (page: Page) => {
   await page.addInitScript(() => {
     window.csvTransfers = [];
     window.Worker = class extends Worker {
@@ -29,7 +29,7 @@ const captureTransfers = async (page: Page) => {
   });
 };
 
-const fingerprints = async (page: Page) =>
+export const fingerprints = async (page: Page) =>
   page.evaluate(async () => {
     const results = [];
     let schemaBytes = 0;

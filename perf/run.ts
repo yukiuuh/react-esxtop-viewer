@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { spawn, type ChildProcess } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
@@ -21,6 +22,7 @@ import {
   type ScenarioRunResult,
 } from "./scenarios";
 import { ContainerMemoryPeakMonitor } from "./containerMemory";
+import type { CsvHashes, Parser } from "./parserChecks";
 import { calculateObservedWorkerConcurrency, createMetricSummary, writePerfReport } from "./report";
 import { verifyRuntimeEnvironment } from "./runtimeEnvironment";
 import {
@@ -52,6 +54,7 @@ interface CliOptions {
   readonly baseURL: string;
   readonly budgetProfile: PerfBudgetProfile;
   readonly smoke: boolean;
+  readonly compareParsers: boolean;
   readonly scenarioIds: readonly PerfScenarioId[];
 }
 
@@ -108,6 +111,7 @@ const parseOptions = (args: readonly string[]): CliOptions => {
     outputPath: readArgument(args, "--output") ?? ".perf/after.json",
     baseURL: DEFAULT_BASE_URL,
     budgetProfile: requestedProfile,
+    compareParsers: args.includes("--compare-parsers"),
     smoke: args.includes("--smoke") || process.env["PERF_SMOKE"] === "1",
     scenarioIds,
   };
@@ -243,8 +247,12 @@ export const hashBuildArtifact = async (rootDirectory: string): Promise<string> 
   return hash.digest("hex");
 };
 
+// CI runs the candidate harness and browser against two independent source trees.
+const appDirectory = resolve(process.env["PERF_APP_DIR"] || ".");
+
 const buildPerformanceApp = async (buildId: string): Promise<string> => {
   const build = spawn("corepack", ["yarn", "build"], {
+    cwd: appDirectory,
     env: {
       ...process.env,
       VITE_ESXTOP_PERF: "1",
@@ -267,7 +275,7 @@ const buildPerformanceApp = async (buildId: string): Promise<string> => {
       );
     });
   });
-  return hashBuildArtifact("dist");
+  return hashBuildArtifact(join(appDirectory, "dist"));
 };
 
 const stopServer = async (server: ChildProcess | null): Promise<void> => {
@@ -295,6 +303,7 @@ const startServer = async (baseURL: string, buildId: string): Promise<StartedSer
     "corepack",
     ["yarn", "preview", "--host", "0.0.0.0", "--port", url.port || "4173", "--strictPort"],
     {
+      cwd: appDirectory,
       detached: true,
       env: process.env,
       stdio: ["ignore", "pipe", "pipe"],
@@ -381,29 +390,62 @@ const buildScenarioReport = (
   };
 };
 
+interface Variant {
+  parser?: Parser;
+  results: ScenarioRunResult[];
+  failed?: boolean;
+}
+
 const executeScenario = async (
   definition: PerfScenarioDefinition,
   browser: Browser,
   baseURL: string,
-  fixturePath: string,
-  warmupRuns: number,
   measuredRuns: number,
-): Promise<PerfScenarioReport> => {
-  for (let run = 0; run < warmupRuns; run += 1) {
-    console.log(`[perf] ${definition.id} warm-up ${run + 1}/${warmupRuns}`);
-    await definition.run(browser, baseURL, fixturePath, UNMEASURED_SCENARIO);
+  compareParsers: boolean,
+  onFailure: (label: string, error: Error) => void,
+) => {
+  const variants: Variant[] = compareParsers
+    ? [
+        { parser: "wasm", results: [] },
+        { parser: "js", results: [] },
+      ]
+    : [{ results: [] }];
+  let reference: CsvHashes | undefined;
+  const verify = (hashes: CsvHashes) => {
+    reference ??= hashes;
+    assert.deepEqual(hashes, reference);
+  };
+  // Rotate the order so neither parser always runs first. Only warm-ups hash the payload.
+  for (let round = 0; round <= measuredRuns; round++) {
+    const order = round % 2 ? [...variants].reverse() : [...variants];
+    if (!round && compareParsers && definition.id === "R1")
+      order.push({ parser: "bytes", results: [] });
+    for (const variant of order) {
+      if (variant.failed) continue;
+      const { parser } = variant;
+      const label = definition.id + (parser ? " " + parser : "");
+      const run = (measurement: PerfScenarioMeasurement) =>
+        definition.run(
+          browser,
+          baseURL,
+          REAL_FIXTURE_PATH,
+          parser
+            ? { ...measurement, parserCheck: { parser, ...(round ? {} : { verify }) } }
+            : measurement,
+        );
+      try {
+        console.log(
+          `[perf] ${label} ${round ? "measured " + round + "/" + measuredRuns : "warm-up"}`,
+        );
+        if (round) variant.results.push(await runWithContainerMemoryPeak(run));
+        else await run(UNMEASURED_SCENARIO);
+      } catch (error) {
+        variant.failed = true;
+        onFailure(label, error instanceof Error ? error : new Error(String(error)));
+      }
+    }
   }
-
-  const results: ScenarioRunResult[] = [];
-  for (let run = 0; run < measuredRuns; run += 1) {
-    console.log(`[perf] ${definition.id} measured ${run + 1}/${measuredRuns}`);
-    results.push(
-      await runWithContainerMemoryPeak((measurement) =>
-        definition.run(browser, baseURL, fixturePath, measurement),
-      ),
-    );
-  }
-  return buildScenarioReport(definition, warmupRuns, results);
+  return variants.filter((v) => !v.failed);
 };
 
 const readJson = async <Value>(path: string): Promise<Value> =>
@@ -467,7 +509,7 @@ export const resolveRevision = async (
 
 const main = async (): Promise<void> => {
   const options = parseOptions(process.argv.slice(2));
-  const typeHoleAudit = await auditTypeHoles({ rootDirectory: process.cwd(), mode: "enforce" });
+  const typeHoleAudit = await auditTypeHoles({ rootDirectory: appDirectory, mode: "enforce" });
   assertEnforcedTypeHoleAudit(typeHoleAudit);
   const expected = await readJson<RealDataFingerprint>(REAL_FIXTURE_EXPECTED_PATH);
   const actualFingerprint = await computeRealDataFingerprint();
@@ -492,7 +534,15 @@ const main = async (): Promise<void> => {
   if (environmentTemplate.profile === "reference-chromium" && !explicitRevision) {
     throw new Error("Reference performance runs require an explicit PERF_REVISION");
   }
-  const resolvedRevision = await resolveRevision(process.cwd(), explicitRevision);
+  if (
+    appDirectory !== process.cwd() &&
+    (!explicitRevision || environmentTemplate.profile === "reference-chromium")
+  ) {
+    throw new Error(
+      "External application trees require a monitoring profile and explicit PERF_REVISION",
+    );
+  }
+  const resolvedRevision = await resolveRevision(appDirectory, explicitRevision);
 
   const buildId = randomUUID();
   const server = await startServer(options.baseURL, buildId);
@@ -513,18 +563,43 @@ const main = async (): Promise<void> => {
     const runCounts = options.smoke ? SMOKE_SCENARIO_RUN_COUNTS : DEFAULT_SCENARIO_RUN_COUNTS;
     const warmupRuns = 1;
     const scenarios: PerfScenarioReport[] = [];
+    const failed: string[] = [];
+    const typescript: PerfScenarioReport[] = [];
+    // The current build must expose both parsers. An external base may only ship TypeScript.
+    const dual =
+      options.compareParsers &&
+      (appDirectory === process.cwd() || (await readdir(appDirectory)).includes("wasm-csv"));
+    const onFailure = (label: string, error: Error) => {
+      if (environmentTemplate.profile === "reference-chromium") throw error;
+      failed.push(label);
+      console.error(`[perf] ${label} failed`, error);
+    };
     for (const scenarioId of options.scenarioIds) {
       const definition = scenarioById(scenarioId);
-      scenarios.push(
-        await executeScenario(
-          definition,
-          browser,
-          options.baseURL,
-          REAL_FIXTURE_PATH,
-          warmupRuns,
-          runCounts[scenarioId],
-        ),
+      const load = scenarioId === "R1" || scenarioId === "R2";
+      const variants = await executeScenario(
+        definition,
+        browser,
+        options.baseURL,
+        runCounts[scenarioId],
+        dual && load,
+        onFailure,
       );
+      for (const { parser, results } of variants) {
+        const suffix = parser ?? (load && options.compareParsers ? "TS only" : "");
+        const label = suffix ? definition.name + " (" + suffix + ")" : definition.name;
+        try {
+          const report = buildScenarioReport({ ...definition, name: label }, warmupRuns, results);
+          if (parser === "js") typescript.push({ ...report, parser });
+          else if (parser === "wasm") scenarios.push({ ...report, parser });
+          else scenarios.push(report);
+        } catch (error) {
+          onFailure(
+            scenarioId + " " + suffix,
+            error instanceof Error ? error : new Error(String(error)),
+          );
+        }
+      }
     }
 
     const report: PerfRunReport = {
@@ -557,15 +632,22 @@ const main = async (): Promise<void> => {
         columnStorage: "packed-v1",
         warmupRuns,
         scenarioRunCounts: runCounts,
-        observedWorkerConcurrency: calculateObservedWorkerConcurrency(scenarios),
+        observedWorkerConcurrency: calculateObservedWorkerConcurrency([
+          ...scenarios,
+          ...typescript,
+        ]),
         budgetProfile: options.budgetProfile,
       },
       scenarios,
+      ...(options.compareParsers
+        ? { parserComparison: { defaultParser: dual ? "wasm" : "ts-only", typescript } }
+        : {}),
       typeHoleAudit,
     };
 
     await writePerfReport(report, options.outputPath);
     console.log(`[perf] wrote ${options.outputPath}`);
+    if (failed.length) throw new Error("Failed scenarios: " + failed.join(", "));
   } finally {
     await browser?.close();
     await stopServer(server.process);
