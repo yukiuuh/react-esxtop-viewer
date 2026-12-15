@@ -26,12 +26,9 @@ const load = async (page: Page, captures: ReturnType<typeof capture>[]) => {
   await expect(csv).toBeDisabled();
   await expect(page.getByTestId("export-chart")).toBeDisabled();
   await page.getByTestId("file-input").setInputFiles(captures.map((c) => c.file));
-  await expect(page.locator("cds-file")).toContainText("Loaded");
+  await expect(page.getByTestId("file-status")).toHaveText(captures.length + " loaded");
   await expect(csv).toBeEnabled();
   await expect(page.getByTestId("export-chart")).toBeDisabled();
-  await expect(page.locator("cds-file").locator("cds-button").first()).toHaveText(
-    captures.length === 1 ? "1 File" : captures.length + " Files",
-  );
   await expect(page.locator(".ts-actions")).not.toContainText(".csv");
   await expect(page.getByTestId("slice-action")).toHaveText("");
   expect(await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.selectMetric("leaf"))).toBe(true);
@@ -64,6 +61,134 @@ const download = async (page: Page, action: string) => {
   return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
 };
 
+test("adding files keeps the expanded tree and time slice and continues past failures", async ({
+  page,
+}) => {
+  const current = capture("current.csv", "host-a", clockTimes("03/16/2026", 10));
+  const next = capture("next.csv", "host-b", clockTimes("03/17/2026", 5));
+  await load(page, [current]);
+  await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.expandMetricTree());
+  const leaf = page.locator('[data-testid="metric-row"][data-field-index="1"]');
+  await expect(leaf).toBeVisible();
+  await page.getByTestId("slice-action").click();
+  await page.getByTestId("start-time").fill("09:00:04");
+  await page.getByTestId("end-time").fill("09:00:10");
+  await page.getByTestId("slice-apply").click();
+  await expect.poll(async () => (await readPlot(page)).rows).toBe(4);
+  const { title, range } = await readPlot(page);
+  const chart = page.locator(".plotly-chart");
+  const before = await chart.boundingBox();
+  await page.getByTestId("files-action").click();
+  const dlg = page.getByTestId("manage-files");
+  const error = page.waitForEvent("console", (msg) =>
+    msg.text().startsWith("[esxtop:csv] Import failed"),
+  );
+  const [chooser] = await Promise.all([
+    page.waitForEvent("filechooser"),
+    dlg.getByRole("button", { name: "Add files" }).click(),
+  ]);
+  await chooser.setFiles([
+    { name: "empty.csv", mimeType: "text/csv", buffer: Buffer.alloc(0) },
+    { name: "bad-header.csv", mimeType: "text/csv", buffer: Buffer.from(",,,\n1,2,3") },
+    next.file,
+  ]);
+  await expect(dlg.getByTestId("total")).toHaveText("4 files · 2 loaded · 2 failed");
+  expect(await (await error).args()[1]?.jsonValue()).toMatchObject({
+    fileName: "empty.csv",
+    fileNumber: 1,
+    fileCount: 3,
+    fileSizeBytes: 0,
+    code: "empty-file",
+    stage: "detect",
+    bytesRead: 0,
+    message: "Empty CSV file",
+    settings: { compression: "auto" },
+  });
+  await expect(dlg.locator('[data-name="empty.csv"]')).toContainText("Empty file");
+  await expect(dlg.locator('[data-name="bad-header.csv"]')).toContainText("Invalid CSV header");
+  await dlg.getByRole("checkbox", { name: "Select next.csv" }).press("Space");
+  await dlg.locator("cds-modal-actions").getByText("Close", { exact: true }).click();
+  await expect(leaf).toBeVisible();
+  await expect(page.getByTestId("slice-action")).toHaveAttribute("data-active", "true");
+  await expect(page.getByTestId("export-chart")).toBeEnabled();
+  expect(await chart.boundingBox()).toEqual(before);
+  expect(await readPlot(page)).toMatchObject({ title, range, rows: 4 });
+  await page.getByTestId("export-csv").click();
+  const csv = page.getByTestId("csv-dialog");
+  await expect(csv.locator("cds-grid-row")).toHaveCount(2);
+  await expect(csv.getByRole("checkbox", { name: "next.csv" })).not.toBeChecked();
+  await expect(csv.getByRole("checkbox", { name: "current.csv" })).toBeChecked();
+  expect((await download(page, "csv-confirm")).bytes.equals(current.rows(2, 6))).toBe(true);
+
+  await page.getByTestId("files-action").click();
+  await dlg.getByRole("button", { name: "Deselect all" }).click();
+  await dlg.getByRole("checkbox", { name: "Select current.csv" }).press("Space");
+  await dlg.getByTestId("remove-selected").click();
+  await page.getByTestId("confirm-file-action").click();
+  await dlg.locator("cds-modal-actions").getByText("Close", { exact: true }).click();
+  await expect(page.getByTestId("metric-row")).toHaveText("next.csv");
+  await expect(page.getByTestId("slice-action")).toHaveAttribute("data-active", "false");
+  await expect(page.getByTestId("export-chart")).toBeDisabled();
+  expect((await download(page, "export-csv")).bytes.equals(next.file.buffer)).toBe(true);
+});
+
+test("a bad first import reports its header and can be removed with the other failures", async ({
+  page,
+}) => {
+  await page.goto("/");
+  const input = page.getByTestId("file-input");
+  const bad = { name: "broken.csv", mimeType: "text/csv", buffer: Buffer.from(",,,\n1,2,3") };
+  const error = page.waitForEvent("console", (msg) =>
+    msg.text().startsWith("[esxtop:csv] Import failed"),
+  );
+  const dlg = page.getByTestId("manage-files");
+  await input.setInputFiles(bad);
+  await expect(dlg.locator("cds-grid-row")).toContainText("Invalid CSV header");
+  await expect(dlg.locator('div[title*="Check the CSV header"]')).toHaveCount(1);
+  expect(await (await error).args()[1]?.jsonValue()).toMatchObject({
+    stage: "read-header",
+    code: "invalid-header",
+    workerStack: expect.stringContaining("Expected column names"),
+  });
+  await expect(page.getByTestId("export-csv")).toBeDisabled();
+  await expect(input).toHaveValue("");
+  await input.setInputFiles(bad);
+  await expect(dlg.getByTestId("total")).toContainText("2 failed");
+  await dlg.locator("cds-grid-column cds-checkbox").click();
+  await dlg.getByTestId("remove-selected").click();
+  await page.getByTestId("confirm-file-action").click();
+  await expect(dlg.getByText("No files open")).toBeVisible();
+  await expect(page.getByTestId("metric-row")).toHaveCount(0);
+});
+
+test("a long rejected name is logged in full and never resizes the chart", async ({ page }) => {
+  await page.setViewportSize({ width: 1024, height: 640 });
+  const current = capture("current.csv", "host-a", clockTimes("03/16/2026", 10));
+  await load(page, [current]);
+  const chart = page.locator(".plotly-chart");
+  const csv = page.getByTestId("export-csv");
+  const chartBox = await chart.boundingBox();
+  const exportBox = await csv.boundingBox();
+  const name = "esxtop-" + "a".repeat(150) + "-backup.zip";
+  const error = page.waitForEvent("console", (msg) =>
+    msg.text().startsWith("[esxtop:csv] Import failed"),
+  );
+  await page
+    .getByTestId("file-input")
+    .setInputFiles({ name, mimeType: "application/zip", buffer: Buffer.from("unsupported") });
+  await expect(page.getByTestId("file-status")).toContainText("1 failed");
+  expect(await chart.boundingBox()).toEqual(chartBox);
+  expect(await csv.boundingBox()).toEqual(exportBox);
+  expect(await (await error).args()[1]?.jsonValue()).toMatchObject({
+    code: "unsupported-file",
+    fileName: name,
+  });
+  await page.getByTestId("files-action").click();
+  const row = page.locator('cds-grid-row[data-phase="failed"]');
+  await expect(row).toContainText("Unsupported file type");
+  await expect(row.locator("span[title]").first()).toHaveAttribute("title", name);
+});
+
 test("the chart toolbar keeps zoom, pan and reset without point selection", async ({ page }) => {
   await load(page, [capture("cpu.csv", "host", clockTimes("03/16/2026", 21))]);
   await page.locator(".plotly-chart").hover();
@@ -81,7 +206,7 @@ test("a diagonal drag zooms only time and exports matching rows from the full-wi
 }) => {
   await page.goto("/");
   await page.getByTestId("file-input").setInputFiles(REAL_FIXTURE_PATH);
-  await expect(page.locator("cds-file")).toContainText("Loaded");
+  await expect(page.getByTestId("file-status")).toHaveText("1 loaded");
   expect(await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.selectMetric("leaf"))).toBe(true);
   const area = page.locator(".plotly-chart .nsewdrag").first();
   await expect(area).toBeVisible();
@@ -182,7 +307,9 @@ test("slider previews without resizing the chart, Cancel restores it and Apply e
   const output = await download(page, "export-csv");
   expect(output.name).toContain("cpu_03162026-090005_03162026-090012");
   expect(output.bytes.equals(input.rows(3, 7))).toBe(true);
-  await page.getByRole("button", { name: "remove file" }).click();
+  await page.getByTestId("files-action").click();
+  await page.getByTestId("clear-files").click();
+  await page.getByTestId("confirm-file-action").click();
   await expect(clock).toHaveCount(0);
   await expect(page.getByTestId("export-csv")).toBeVisible();
   await expect(page.getByTestId("export-csv")).toBeDisabled();
@@ -228,6 +355,28 @@ test("midnight: a shared axis uses each capture's own samples, even for duplicat
   expect(zip.bytes.includes("23:59:50")).toBe(false);
   expect(zip.bytes.includes("00:00:16")).toBe(false);
   expect(zip.bytes.includes("host (2).csv")).toBe(true);
+
+  // Removing the other copy must leave this file's rows and source bytes intact.
+  await page.getByTestId("files-action").click();
+  const manager = page.getByTestId("manage-files");
+  await manager.getByRole("checkbox", { name: "Select host (2).csv" }).press("Space");
+  await page.getByTestId("remove-selected").click();
+  await expect(page.getByTestId("confirm-files")).toContainText("host (2).csv");
+  await page.getByTestId("confirm-files").getByRole("button", { name: "Cancel" }).click();
+  await manager.getByRole("checkbox", { name: "Select host (2).csv" }).press("Space");
+  await manager.getByRole("checkbox", { name: "Select host.csv" }).press("Space");
+  await page.getByTestId("remove-selected").click();
+  await page.getByTestId("confirm-file-action").click();
+  await page
+    .getByTestId("manage-files")
+    .locator("cds-modal-actions")
+    .getByText("Close", { exact: true })
+    .click();
+  await expect.poll(async () => (await readPlot(page)).rows).toBe(2);
+  await expect(page.getByTestId("metric-row").first()).toHaveText("host (2).csv");
+  const remaining = await download(page, "export-csv");
+  expect(remaining.name).toMatch(/^host \(2\)_/);
+  expect(remaining.bytes.equals(b.rows(0, 2))).toBe(true);
 });
 
 test("independent captures remember their ranges after switching off shared time", async ({

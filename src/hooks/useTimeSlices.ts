@@ -9,6 +9,7 @@ import {
   clamp,
   type Interval,
   updateRange,
+  retainRanges,
   type RangeState,
 } from "../timeSlice";
 import { downloadSelection, exportItems, type ExportItem } from "../csvExport";
@@ -62,12 +63,11 @@ export function useTimeSlices(datasets: Dataset[], target: Dataset | undefined, 
   const [saved, setSaved] = useState<RangeState>(() => ({ individual: new Map(), shared: null }));
   const [status, setStatus] = useState("");
   const [busy, setBusy] = useState(false);
-  const clear = useCallback(() => {
-    setSaved({ individual: new Map(), shared: null });
-    setStatus("");
-  }, []);
+  const windows = useMemo(() => retainRanges(saved, datasets, data), [saved, datasets, data]);
+  useEffect(() => {
+    if (windows !== saved) setSaved(windows);
+  }, [windows, saved]);
   const canShare = datasets.length > 1 && data.clocks.size === datasets.length;
-  const windows = !canShare && saved.shared ? { ...saved, shared: null } : saved;
   const view = useRangeView(data, source, windows);
   const { times, points, clock, bounds, key, range, quantum } = view;
   const shared = !!windows.shared;
@@ -150,7 +150,6 @@ export function useTimeSlices(datasets: Dataset[], target: Dataset | undefined, 
     reset,
     zoom,
     store,
-    clear,
     restoreIndividual: () => apply({ ...windows, shared: null }),
     count: end - first,
     source,

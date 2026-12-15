@@ -155,7 +155,7 @@ export const measureCsv = async (
           return {
             phases: snapshot?.durations.map((d) => d.phase),
             diagnostics: snapshot?.diagnostics,
-            progress: document.querySelector("cds-internal-overlay p")?.textContent,
+            progress: document.querySelector('[data-testid="file-status"]')?.textContent,
           };
         })
         .catch(() => null);

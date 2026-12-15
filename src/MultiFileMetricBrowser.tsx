@@ -15,7 +15,12 @@ import { Dataset, DatasetId } from "./models/dataset";
 import { ClarityIcons, blockIcon, blocksGroupIcon, folderIcon } from "@cds/core/icon";
 import { CdsIcon } from "@cds/react/icon";
 import { recordPerfDuration } from "./perf/collector";
-import { createMetricSelection, datasetTreeRowKey, isSameMetricSelection } from "./metricSelection";
+import {
+  createMetricSelection,
+  datasetTreeRowKey,
+  isSameMetricSelection,
+  retainExpandedRows,
+} from "./metricSelection";
 import type { MetricSelection } from "./metricSelection";
 import {
   buildMetricBrowserRows,
@@ -27,9 +32,7 @@ import { bindMetricRowEvents } from "./metricRowEvents";
 ClarityIcons.addIcons(blockIcon, blocksGroupIcon, folderIcon);
 
 type Props = {
-  loading?: boolean;
   datasets?: Dataset[];
-  resetKey?: string;
   selection?: MetricSelection | null;
   onSelectedChange?: (node: TreeNode, datasetId: DatasetId) => void;
 };
@@ -130,14 +133,18 @@ const MetricTreeRow = memo((props: MetricTreeRowProps) => {
 MetricTreeRow.displayName = "MetricTreeRow";
 
 const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((props, ref) => {
-  const { loading, datasets, resetKey, selection = null, onSelectedChange } = props;
+  const { datasets, selection = null, onSelectedChange } = props;
   const [expandedNodes, setExpandedNodes] = useState<Set<string>>(new Set());
   const onSelectedChangeRef = useRef<Props["onSelectedChange"]>(onSelectedChange);
   onSelectedChangeRef.current = onSelectedChange;
 
   useEffect(() => {
-    setExpandedNodes(new Set());
-  }, [resetKey]);
+    if (!expandedNodes.size) return;
+    const ids = new Set(datasets?.map((d) => d.source.id));
+    const next = retainExpandedRows(expandedNodes, ids);
+    // A queued updater closure can retain the previous render's datasets.
+    if (next !== expandedNodes) setExpandedNodes(next);
+  }, [datasets, expandedNodes]);
 
   const flatRows = useMemo(() => {
     const startedAtMs = performance.now();
@@ -211,10 +218,6 @@ const MultiFileMetricBrowser = forwardRef<MultiFileMetricBrowserHandle, Props>((
     },
     [],
   );
-
-  if (loading) {
-    return <></>;
-  }
 
   return (
     <div

@@ -12,6 +12,7 @@ export type MetricColumn = readonly MetricValue[] | Float64Array;
 export interface DatasetSource {
   readonly id: DatasetId;
   readonly fileName: string;
+  readonly displayName?: string;
   readonly size: number;
   readonly lastModified: number;
   readonly selectionOrdinal: number;

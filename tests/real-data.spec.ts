@@ -1,3 +1,4 @@
+/// <reference lib="es2021.weakref" />
 import { readFile } from "node:fs/promises";
 import { expect, test } from "@playwright/test";
 import { PACKED_FIXTURE_BYTES } from "../perf/fixtureStorage";
@@ -233,6 +234,54 @@ test.describe("real esxtop fixture", () => {
     expect(new Set(rowIds).size).toBe(2);
   });
 
+  test("releases removed and cleared column buffers without another interaction", async ({
+    page,
+  }) => {
+    await page.goto("/");
+    const input = page.getByTestId("file-input");
+    const cdp = await page.context().newCDPSession(page);
+    const watchColumn = () =>
+      page.evaluateHandle(() => {
+        const column = window.__ESXTOP_PERF_DRIVER__?.numericColumn(0, 1);
+        if (!column) throw new Error("Missing numeric column");
+        return new WeakRef(column.buffer);
+      });
+    const load = async (name: string) => {
+      await input.setInputFiles({ name, mimeType: "text/csv", buffer: SMALL_ESXTOP_CSV });
+      await expect(page.getByTestId("metric-row").filter({ hasText: name })).toHaveCount(1);
+    };
+    const removeFirst = async () => {
+      if (!(await page.getByTestId("manage-files").count()))
+        await page.getByTestId("files-action").click();
+      await page.locator("cds-grid-row cds-checkbox").first().click();
+      await page.getByTestId("remove-selected").click();
+      await page.getByTestId("confirm-file-action").click();
+      await expect(page.getByTestId("metric-row")).toHaveCount(1);
+    };
+    const expectReleased = async (ref: Awaited<ReturnType<typeof watchColumn>>) => {
+      await cdp.send("HeapProfiler.collectGarbage");
+      expect(await ref.evaluate((buffer) => buffer.deref() === undefined)).toBe(true);
+      await ref.dispose();
+    };
+
+    await load("first.csv");
+    await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.selectMetric("leaf"));
+    await expect(page.locator(".plotly-chart .main-svg").first()).toBeVisible();
+    const first = await watchColumn();
+    await load("second.csv");
+    await removeFirst();
+    await expectReleased(first);
+    const second = await watchColumn();
+    await load("third.csv");
+    await removeFirst();
+    await expectReleased(second);
+    const third = await watchColumn();
+    await page.getByTestId("clear-files").click();
+    await page.getByTestId("confirm-file-action").click();
+    await expect(page.getByTestId("metric-row")).toHaveCount(0);
+    await expectReleased(third);
+  });
+
   test("commits one filter update after a search input settles", async ({ page }) => {
     await page.goto("/", { waitUntil: "domcontentloaded" });
     await page.waitForFunction(() => Boolean(window.__ESXTOP_PERF__));
@@ -252,7 +301,7 @@ test.describe("real esxtop fixture", () => {
     expect(await filterSampleCount()).toBe(initialCount + 1);
   });
 
-  test("aborts a replaced load and commits only the replacement session", async ({ page }) => {
+  test("clears an in-flight load and commits only the next session", async ({ page }) => {
     const replacementName = "replacement.csv";
 
     await page.goto("/", { waitUntil: "domcontentloaded" });
@@ -266,6 +315,7 @@ test.describe("real esxtop fixture", () => {
       () => (window.__ESXTOP_PERF__?.snapshot().diagnostics.activeWorkerCount ?? 0) >= 1,
     );
 
+    await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.clearFiles());
     await page.getByTestId("file-input").setInputFiles({
       name: replacementName,
       mimeType: "text/csv",
@@ -322,7 +372,7 @@ test.describe("real esxtop fixture", () => {
     await page.waitForFunction(
       () => (window.__ESXTOP_PERF__?.snapshot().diagnostics.activeWorkerCount ?? 0) >= 1,
     );
-    await page.getByTestId("file-input").setInputFiles([]);
+    await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.clearFiles());
     await page.waitForFunction(() => {
       const collector = window.__ESXTOP_PERF__;
       const driver = window.__ESXTOP_PERF_DRIVER__;
@@ -496,7 +546,7 @@ test.describe("real esxtop fixture", () => {
     expect(snapshot.diagnostics.chartListenerCount).toBe(1);
     expect(snapshot.diagnostics.chartInstanceCount).toBe(1);
 
-    await page.getByTestId("file-input").setInputFiles([]);
+    await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.clearFiles());
     await page.waitForFunction(() => {
       const diagnostics = window.__ESXTOP_PERF__?.snapshot().diagnostics;
       return diagnostics?.chartListenerCount === 0 && diagnostics.chartInstanceCount === 0;
@@ -618,8 +668,10 @@ test.describe("real esxtop fixture", () => {
         });
         await page.goto("/", { waitUntil: "domcontentloaded" });
         await page.getByTestId("file-input").setInputFiles(REAL_FIXTURE_PATH);
-        await expect(page.locator("cds-file")).toContainText("Loaded", { timeout: 20_000 });
-        await expect(page.locator("cds-internal-overlay")).toBeHidden();
+        await expect(page.getByTestId("file-status")).toContainText("1 loaded", {
+          timeout: 20_000,
+        });
+        await expect(page.getByTestId("export-csv")).toBeEnabled();
         const expectedParser = failure === "blocked compilation" ? "bytes" : "wasm";
         const reason =
           failure === "blocked compilation" ? "WASM initialization failed" : "Stream stalled";
@@ -784,7 +836,7 @@ test("keeps CSV import preferences local and applies them only on Save", async (
   await expect
     .poll(() => page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.numericColumn(0, 1)?.[99]))
     .toBe(12);
-  await expect(page.locator("cds-file")).not.toContainText(/dictionary|best per column/i);
+  await expect(page.getByTestId("file-status")).not.toContainText(/dictionary|best per column/i);
   await page.reload();
   await gear.click();
   await expect(compression.getByRole("radio", { name: "On" })).toBeChecked();

@@ -3,15 +3,26 @@ import { describe, expect, test, vi } from "vite-plus/test";
 import { buildMetricColumnStoreFromColumnMajorBuffer } from "../models/dataset";
 import { TreeNode } from "../TreeNode";
 import type { FileParser } from "../parsers/types";
+import { ParseWorkerError } from "../parsers/workerProtocol";
 import { perfCollector } from "../perf/collector";
 import { LoadProgressEvent } from "./loadProgress";
-import {
-  FileLoadError,
-  isFileLoadAbortError,
-  loadFiles,
-  MAX_CONCURRENT_WORKERS,
-  type LoadFilesOptions,
-} from "./fileLoadService";
+import { formatLoadFailure } from "./loadFailure";
+import { loadFiles, type LoadFilesOptions, type FileLoadResult } from "./fileLoadService";
+
+const collect = async (files: File[], options: LoadFilesOptions) => {
+  const results: FileLoadResult[] = [];
+  for await (const result of loadFiles(files, options)) results.push(result);
+  return results;
+};
+
+const successful = async (files: File[], options: LoadFilesOptions) => {
+  const results = await collect(files, options);
+  const datasets = results.map((result) => {
+    if (result.status === "failure") throw result.originalError;
+    return result.dataset;
+  });
+  return { results, datasets, metrics: results.map((r) => r.metric) };
+};
 
 const createTree = (): TreeNode => ({
   id: "root",
@@ -39,7 +50,7 @@ describe("loadFiles", () => {
       }),
     };
 
-    const result = await loadFiles(
+    const result = await successful(
       [
         new File(["a"], "first.csv", { type: "text/csv" }),
         new File(["b"], "second.csv", { type: "text/csv" }),
@@ -54,10 +65,6 @@ describe("loadFiles", () => {
     expect(result.datasets.map((dataset) => dataset.source.selectionOrdinal)).toEqual([0, 1]);
     expect(result.metrics.map((metric) => metric.fileName)).toEqual(["first.csv", "second.csv"]);
     expect(result.results.map(({ status }) => status)).toEqual(["success", "success"]);
-    expect(result.results.map(({ dataset }) => dataset.source.fileName)).toEqual([
-      "first.csv",
-      "second.csv",
-    ]);
   });
 
   test("keeps same-name files as independent datasets", async () => {
@@ -79,7 +86,7 @@ describe("loadFiles", () => {
       new File(["second"], "same-name.csv", { lastModified: 100, type: "text/csv" }),
     ];
 
-    const result = await loadFiles(files, {
+    const result = await successful(files, {
       ...createLoadOptions("same-name-files"),
       parsers: [parser],
     });
@@ -157,7 +164,7 @@ describe("loadFiles", () => {
       },
     };
 
-    const result = await loadFiles(
+    const result = await successful(
       [
         new File(["fallback"], "fallback.csv", { type: "text/csv" }),
         new File(["final"], "final.csv", { type: "text/csv" }),
@@ -217,13 +224,11 @@ describe("loadFiles", () => {
       new File(["first"], "first.csv", { type: "text/csv" }),
       new File(["second"], "second.csv", { type: "text/csv" }),
     ];
-    const loadPromise = loadFiles(files, { ...createLoadOptions(), parsers: [parser] });
+    const loadPromise = successful(files, { ...createLoadOptions(), parsers: [parser] });
     await firstFileStarted;
 
-    expect(MAX_CONCURRENT_WORKERS).toBe(1);
     expect(startedFiles).toEqual(["first.csv"]);
     expect(maximumActiveParsers).toBe(1);
-    files.splice(1, 1, new File(["changed"], "changed.csv", { type: "text/csv" }));
 
     finishFirstFile?.();
     const result = await loadPromise;
@@ -261,7 +266,7 @@ describe("loadFiles", () => {
       },
     };
 
-    const result = await loadFiles([new File(["a"], "sample.csv", { type: "text/csv" })], {
+    const result = await successful([new File(["a"], "sample.csv", { type: "text/csv" })], {
       ...createLoadOptions(),
       parsers: [parser],
       onProgress(event) {
@@ -307,7 +312,7 @@ describe("loadFiles", () => {
       },
     };
 
-    await loadFiles([new File(["a"], "sample.csv", { type: "text/csv" })], {
+    await successful([new File(["a"], "sample.csv", { type: "text/csv" })], {
       ...createLoadOptions(),
       parsers: [parser],
       onMeasure,
@@ -331,44 +336,75 @@ describe("loadFiles", () => {
       releaseSession,
     };
 
-    try {
-      await loadFiles([new File(["bad"], "broken.csv", { type: "text/csv" })], {
-        ...createLoadOptions(),
-        parsers: [parser],
-      });
-      throw new Error("Expected loadFiles to reject");
-    } catch (error) {
-      expect(error).toBeInstanceOf(FileLoadError);
-      if (!(error instanceof FileLoadError)) {
-        throw error;
-      }
+    const [failure] = await collect([new File(["bad"], "broken.csv")], {
+      ...createLoadOptions(),
+      parsers: [parser],
+    });
+    expect(failure).toMatchObject({
+      status: "failure",
+      fileName: "broken.csv",
+      selectionOrdinal: 0,
+      progress: { stage: "detect" },
+      error: { code: "worker-failed", message: "broken CSV", fileName: "broken.csv" },
+      metric: { fileName: "broken.csv", fileSize: 3, status: "error", errorMessage: "broken CSV" },
+      originalError: parserError,
+    });
+    expect(releaseSession).toHaveBeenCalledTimes(1);
+  });
 
-      expect(error.message).toBe("broken CSV");
-      expect(error.originalError).toBe(parserError);
-      expect(error.result).toMatchObject({
+  test("rejects empty and unsupported files individually before creating a worker", async () => {
+    const results = await collect(
+      [new File([], "empty.csv"), new File(["text"], "notes.txt")],
+      createLoadOptions(),
+    );
+    expect(results).toMatchObject([
+      {
         status: "failure",
-        fileName: "broken.csv",
-        error: {
-          code: "worker-failed",
-          message: "broken CSV",
-          fileName: "broken.csv",
-        },
-      });
-      expect("originalError" in error.result).toBe(false);
-      expect(error.metric).toMatchObject({
-        fileName: "broken.csv",
-        fileSize: 3,
-        status: "error",
-        errorMessage: "broken CSV",
-      });
-      expect(releaseSession).toHaveBeenCalledTimes(1);
-    }
+        error: { code: "empty-file" },
+        progress: { stage: "detect", bytesRead: 0 },
+      },
+      { status: "failure", error: { code: "unsupported-file" }, progress: { stage: "detect" } },
+    ]);
+  });
+
+  test("identifies the failing file and last progress even for duplicate names", async () => {
+    const parser: FileParser = {
+      format: "esxtop",
+      canParse: () => true,
+      async parse(file, options) {
+        if (file.size === 1) {
+          return { fields: [], fieldTree: createTree(), storage: { type: "rows", rows: [] } };
+        }
+        options.onProgress?.({
+          fileName: file.name,
+          message: "Reading",
+          stage: "parse-data",
+          percent: 50,
+        });
+        throw new ParseWorkerError({
+          fileName: file.name,
+          code: "read-failed",
+          message: "Stream closed",
+        });
+      },
+    };
+    const files = [new File(["a"], "same.csv"), new File(["ab"], "same.csv")];
+    const [, failure] = await collect(files, { ...createLoadOptions(), parsers: [parser] });
+    if (failure?.status !== "failure") throw new Error("Expected a read failure");
+    expect(failure).toMatchObject({
+      selectionOrdinal: 1,
+      progress: { stage: "parse-data", percent: 50 },
+      error: { code: "read-failed", message: "Stream closed" },
+      metric: { fileSize: 2 },
+    });
+    expect(formatLoadFailure(failure, files.length)).toBe(
+      "Cannot read “same.csv” (file 2 of 2). Check file access and try again.",
+    );
   });
 
   test("isolates asynchronous parser cleanup failures from the primary load error", async () => {
     perfCollector.reset("cleanup-failure-test");
     const controller = new AbortController();
-    const removeAbortListener = vi.spyOn(controller.signal, "removeEventListener");
     const primaryError = new Error("broken CSV");
     const firstRelease = vi.fn(async () => {
       throw new Error("cleanup failed");
@@ -387,19 +423,17 @@ describe("loadFiles", () => {
       releaseSession: secondRelease,
     };
 
-    const loadPromise = loadFiles([new File(["bad"], "broken.csv")], {
+    const loadPromise = collect([new File(["bad"], "broken.csv")], {
       sessionId: "cleanup-failure-test",
       signal: controller.signal,
       parsers: [failingParser, fallbackParser],
     });
 
-    await expect(loadPromise).rejects.toMatchObject({
-      name: "FileLoadError",
-      originalError: primaryError,
-    });
+    await expect(loadPromise).resolves.toMatchObject([
+      { status: "failure", originalError: primaryError },
+    ]);
     expect(firstRelease).toHaveBeenCalledTimes(1);
     expect(secondRelease).toHaveBeenCalledTimes(1);
-    expect(removeAbortListener).toHaveBeenCalledTimes(1);
     expect(perfCollector.snapshot().diagnostics.errors).toContain(
       "Failed to release esxtop parser session: cleanup failed",
     );
@@ -432,7 +466,7 @@ describe("loadFiles", () => {
       releaseSession,
     };
 
-    await loadFiles([new File(["a"], "sample.csv", { type: "text/csv" })], {
+    await successful([new File(["a"], "sample.csv", { type: "text/csv" })], {
       sessionId: "explicit-session",
       signal: controller.signal,
       parsers: [parser],
@@ -444,7 +478,7 @@ describe("loadFiles", () => {
     expect(releaseOptions?.signal).toBeInstanceOf(AbortSignal);
   });
 
-  test("does not start queued file work after one file fails", async () => {
+  test("continues with the next file after a parser failure", async () => {
     const parsedFiles: string[] = [];
     const parser = {
       format: "esxtop" as const,
@@ -462,7 +496,7 @@ describe("loadFiles", () => {
       },
     };
 
-    const loadPromise = loadFiles(
+    const loadPromise = collect(
       [
         new File(["bad"], "broken.csv", { type: "text/csv" }),
         new File(["large"], "still-running.csv", { type: "text/csv" }),
@@ -470,11 +504,11 @@ describe("loadFiles", () => {
       { ...createLoadOptions(), parsers: [parser] },
     );
 
-    await expect(loadPromise).rejects.toMatchObject({
-      name: "FileLoadError",
-      message: "broken CSV",
-    });
-    expect(parsedFiles).toEqual(["broken.csv"]);
+    await expect(loadPromise).resolves.toMatchObject([
+      { status: "failure", error: { message: "broken CSV" } },
+      { status: "success", dataset: { source: { fileName: "still-running.csv" } } },
+    ]);
+    expect(parsedFiles).toEqual(["broken.csv", "still-running.csv"]);
   });
 
   test("aborts active work without starting the next queued file", async () => {
@@ -511,7 +545,7 @@ describe("loadFiles", () => {
       },
       releaseSession,
     };
-    const loadPromise = loadFiles(
+    const loadPromise = collect(
       [
         new File(["first"], "first.csv", { type: "text/csv" }),
         new File(["second"], "second.csv", { type: "text/csv" }),
@@ -526,18 +560,12 @@ describe("loadFiles", () => {
     await firstFileStarted;
     controller.abort();
 
-    await expect(loadPromise).rejects.toMatchObject({
-      name: "FileLoadError",
-      result: {
-        status: "failure",
-        error: { code: "aborted", fileName: "first.csv" },
-      },
-    });
+    await expect(loadPromise).resolves.toEqual([]);
     expect(parsedFiles).toEqual(["first.csv"]);
     expect(releaseSession).toHaveBeenCalledTimes(1);
   });
 
-  test("rejects a pre-aborted load without invoking a parser", async () => {
+  test("skips a pre-aborted load without invoking a parser", async () => {
     const controller = new AbortController();
     const parse = vi.fn(async () => ({
       fields: ["Timestamp", "CPU"],
@@ -551,21 +579,13 @@ describe("loadFiles", () => {
     };
     controller.abort();
 
-    const loadPromise = loadFiles([new File(["a"], "sample.csv", { type: "text/csv" })], {
+    const loadPromise = collect([new File(["a"], "sample.csv", { type: "text/csv" })], {
       sessionId: "aborted-session",
       signal: controller.signal,
       parsers: [parser],
     });
 
-    try {
-      await loadPromise;
-      throw new Error("Expected the pre-aborted load to reject");
-    } catch (error) {
-      if (!(error instanceof Error)) {
-        throw new Error("Expected an Error from the pre-aborted load");
-      }
-      expect(isFileLoadAbortError(error)).toBe(true);
-    }
+    await expect(loadPromise).resolves.toEqual([]);
     expect(parser.canParse).not.toHaveBeenCalled();
     expect(parse).not.toHaveBeenCalled();
   });

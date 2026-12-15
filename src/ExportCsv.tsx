@@ -160,6 +160,7 @@ function CsvFiles({ model, close }: { model: TimeSlices; close: () => void }) {
           <FileGrid
             label="Files in the selected range"
             items={matches}
+            scrollKey={JSON.stringify([filter, sort])}
             total={model.items.length}
             columns={
               <>

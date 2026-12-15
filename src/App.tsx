@@ -3,7 +3,15 @@ import "@cds/core/icon/register.js";
 import "@cds/core/styles/theme.dark.css"; // pre-minified version breaks
 import { CdsButton } from "@cds/react/button";
 import { CdsDivider } from "@cds/react/divider";
-import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
+import React, {
+  useCallback,
+  useEffect,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import "./App.css";
 import { useTimeSlices, usePlotPreview, type SlicePreview } from "./hooks/useTimeSlices";
 import TimeSliceDialog from "./TimeSliceDialog";
@@ -11,16 +19,11 @@ import ExportCsv from "./ExportCsv";
 import "./TimeSlice.css";
 
 import { appReducer, initialState } from "./appState";
-import FileLoader from "./FileLoader";
+import ManageFiles from "./ManageFiles";
+import { AnalysisFiles } from "./services/AnalysisFiles";
 import Header from "./Header";
-import { useFileLoadSession } from "./hooks/useFileLoadSession";
 import { useMetricViewPerf } from "./hooks/useMetricViewPerf";
-import LoadingOverlay from "./LoadingOverlay";
-import {
-  createMetricSelection,
-  datasetBrowserResetKey,
-  resolveMetricSelection,
-} from "./metricSelection";
+import { createMetricSelection, resolveMetricSelection } from "./metricSelection";
 import MultiFileMetricBrowser, { MultiFileMetricBrowserHandle } from "./MultiFileMetricBrowser";
 import Settings, { readImportPreferences, type ImportPreferences } from "./Settings";
 import type { Dataset, DatasetId } from "./models/dataset";
@@ -34,10 +37,15 @@ import { filterTree, isChartableNode, findTreeNodeByPath, type TreeNode } from "
 const App: React.FC = () => {
   const [state, dispatch] = useReducer(appReducer, initialState);
 
+  const [preferences, setPreferences] = useState(readImportPreferences);
+  const [manager] = useState(() => new AnalysisFiles(preferences));
+  useEffect(() => () => manager.dispose(), [manager]);
+  const { files, datasets } = useSyncExternalStore(manager.subscribe, manager.published);
+
   const performanceChartRef = useRef<PerformanceChartHandle>(null);
   const metricBrowserRef = useRef<MultiFileMetricBrowserHandle>(null);
-  const datasetsRef = useRef(state.datasets);
-  datasetsRef.current = state.datasets;
+  const datasetsRef = useRef(datasets);
+  datasetsRef.current = datasets;
   const renderMeasurementTokenRef = useRef(state.renderMeasurementToken);
   renderMeasurementTokenRef.current = Math.max(
     renderMeasurementTokenRef.current,
@@ -54,15 +62,11 @@ const App: React.FC = () => {
   const metricViewPerf = useMetricViewPerf();
   const metricViewPerfRef = useRef(metricViewPerf);
   metricViewPerfRef.current = metricViewPerf;
-  const resetMetricViewPerf = useCallback(() => metricViewPerfRef.current.reset(), []);
-  const handleFileChange = useFileLoadSession(dispatch, resetMetricViewPerf);
   const handleFilterKeywordChange = useCallback((filterKeyword: string) => {
     dispatch({ type: "set-filter-keyword", filterKeyword });
   }, []);
 
-  const [preferences, setPreferences] = useState(readImportPreferences);
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [files, setFiles] = useState<File[]>([]);
   const [sliceOpen, setSliceOpen] = useState(false);
   const [preview, setPreview] = useState<SlicePreview | null>(null);
   const [focused, setFocused] = useState<string | null>(null);
@@ -70,32 +74,36 @@ const App: React.FC = () => {
   const saveSettings = (next: ImportPreferences) => {
     setSettingsOpen(false);
     setPreferences(next);
-    if (files.length) void handleFileChange(files, next);
+    manager.reloadPreferences(next);
   };
 
   const resolvedSelection = useMemo(
-    () => resolveMetricSelection(state.datasets, state.selection),
-    [state.datasets, state.selection],
+    () => resolveMetricSelection(datasets, state.selection),
+    [datasets, state.selection],
   );
   const selectedDataset = focused
-    ? state.datasets.find((d) => d.source.id === focused)
+    ? datasets.find((d) => d.source.id === focused)
     : resolvedSelection?.dataset;
   const selectedNode =
     selectedDataset === resolvedSelection?.dataset ? (resolvedSelection?.node ?? null) : null;
-  const time = useTimeSlices(state.datasets, selectedDataset, files);
-  const resetSlices = time.clear;
-  const loadSelection = useCallback(
-    (selected: File[]) => {
-      setPreview(null);
-      setSliceOpen(false);
-      setFocused(null);
-      lastPaths.current.clear();
-      resetSlices();
-      setFiles(selected);
-      void handleFileChange(selected, preferences);
-    },
-    [handleFileChange, preferences, resetSlices],
-  );
+  const time = useTimeSlices(datasets, selectedDataset, files);
+  const previous = useRef(datasets);
+  const [, releasePreviousView] = useReducer((n: number) => n + 1, 0);
+  React.useLayoutEffect(() => {
+    const before = previous.current;
+    previous.current = datasets;
+    const ids = new Set(datasets.map((d) => d.source.id));
+    for (const id of lastPaths.current.keys()) if (!ids.has(id)) lastPaths.current.delete(id);
+    if (focused && !ids.has(focused)) setFocused(null);
+    if (state.selection && !ids.has(state.selection.datasetId)) {
+      dispatch({ type: "clear-selection" });
+      metricViewPerfRef.current.reset();
+      perfCollector.endScope("chart");
+    }
+    // React can retain the previous tree's column buffers until the next render.
+    if (before.some((d, i) => d.metricStore !== datasets[i]?.metricStore)) releasePreviousView();
+  }, [datasets, focused, state.selection]);
+
   const plot = usePlotPreview(time, preview);
   const currentMetricField = useMemo(() => getDatasetMetricFields(plot.file), [plot.file]);
 
@@ -103,33 +111,36 @@ const App: React.FC = () => {
     const startedAtMs = performance.now();
     if (!state.filterKeyword) {
       recordPerfDuration("tree.filter", startedAtMs);
-      return state.datasets;
+      return datasets;
     }
-    const filtered = state.datasets.map((dataset) => ({
+    const filtered = datasets.map((dataset) => ({
       ...dataset,
       metricFieldTree: filterTree(dataset.metricFieldTree, state.filterKeyword),
     }));
     recordPerfDuration("tree.filter", startedAtMs);
     return filtered;
-  }, [state.datasets, state.filterKeyword]);
+  }, [datasets, state.filterKeyword]);
 
   useEffect(() => {
-    const metricStoreEstimatedBytes = state.datasets.reduce(
+    const metricStoreEstimatedBytes = datasets.reduce(
       (total, dataset) => total + dataset.metricStore.estimatedBytes,
       0,
     );
-    perfCollector.setDatasetCount(state.datasets.length);
+    perfCollector.setDatasetCount(datasets.length);
     perfCollector.checkpoint({
-      checkpoint: state.datasets.length === 0 ? "dataset.cleared" : "dataset.committed",
+      checkpoint: datasets.length === 0 ? "dataset.cleared" : "dataset.committed",
       sessionId: activePerfSessionId(),
       metricStoreEstimatedBytes,
     });
-  }, [state.datasets]);
+  }, [datasets]);
 
   useEffect(() => {
     if (import.meta.env.VITE_ESXTOP_PERF !== "1") return;
 
     window.__ESXTOP_PERF_DRIVER__ = {
+      clearFiles() {
+        manager.clear();
+      },
       buildIdentity() {
         return import.meta.env.VITE_ESXTOP_PERF_BUILD_ID ?? "";
       },
@@ -191,11 +202,7 @@ const App: React.FC = () => {
     return () => {
       delete window.__ESXTOP_PERF_DRIVER__;
     };
-  }, [nextRenderMeasurementToken]);
-  const browserResetKey = useMemo(
-    () => datasetBrowserResetKey(state.datasets.map((dataset) => dataset.source.id)),
-    [state.datasets],
-  );
+  }, [nextRenderMeasurementToken, manager]);
   const handleSplitPositionChanged = useCallback((splitPosition: number) => {
     perfCollector.splitPositionCommitted();
     dispatch({ type: "set-split-position", splitPosition });
@@ -250,7 +257,8 @@ const App: React.FC = () => {
       }
       return node && isChartableNode(node) ? node : null;
     },
-    [selectedDataset, selectedNode],
+    // Rebind when the file list changes so the closure releases removed column stores.
+    [selectedDataset, selectedNode, datasets],
   );
 
   const plotNode = useMemo(
@@ -259,7 +267,7 @@ const App: React.FC = () => {
   );
 
   const focusFile = (id: string) => {
-    const dataset = state.datasets.find((d) => d.source.id === id);
+    const dataset = datasets.find((d) => d.source.id === id);
     if (!dataset) return;
     const tree = dataset.metricFieldTree;
     const node = metricForFile(dataset);
@@ -314,9 +322,7 @@ const App: React.FC = () => {
             <SplitPane initPosition={20} onPositionChanged={handleSplitPositionChanged}>
               <MultiFileMetricBrowser
                 ref={metricBrowserRef}
-                loading={state.loading}
                 datasets={filteredDatasets}
-                resetKey={browserResetKey}
                 selection={selectedNode ? state.selection : null}
                 onSelectedChange={handleMetricSelected}
               />
@@ -337,7 +343,10 @@ const App: React.FC = () => {
                   />
                 ) : (
                   <div className="ts-empty">
-                    <span>No samples in this time range for {plot.file.source.fileName}.</span>
+                    <span>
+                      No samples in this time range for{" "}
+                      {plot.file.source.displayName ?? plot.file.source.fileName}.
+                    </span>
                     <CdsButton
                       size="sm"
                       action="outline"
@@ -348,7 +357,9 @@ const App: React.FC = () => {
                   </div>
                 )
               ) : (focused || plot.previewing) && plot.file ? (
-                <div className="ts-empty">Select a metric in {plot.file.source.fileName}.</div>
+                <div className="ts-empty">
+                  Select a metric in {plot.file.source.displayName ?? plot.file.source.fileName}.
+                </div>
               ) : (
                 <></>
               )}
@@ -357,11 +368,7 @@ const App: React.FC = () => {
           <CdsDivider orientation="horizontal" cds-layout="align:shrink"></CdsDivider>
           <div cds-layout="align:shrink m:sm">
             <div className="ts-actions" cds-layout="horizontal gap:md align:vertical-center">
-              <FileLoader
-                status={state.fileStatus}
-                loading={state.loading}
-                onChangeFiles={loadSelection}
-              />
+              <ManageFiles manager={manager} />
               <CdsButton
                 data-testid="export-chart"
                 cds-layout="align:right"
@@ -393,7 +400,6 @@ const App: React.FC = () => {
           onSave={saveSettings}
         />
       )}
-      <LoadingOverlay message={state.loadingMessage} loading={state.loading} />
     </div>
   );
 };

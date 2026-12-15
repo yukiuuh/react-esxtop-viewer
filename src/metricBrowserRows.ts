@@ -62,7 +62,7 @@ export const buildMetricBrowserRows = (
     rows.push({
       id: fileNodeId,
       node: {
-        id: dataset.source.fileName,
+        id: dataset.source.displayName ?? dataset.source.fileName,
         children: dataset.metricFieldTree.children,
         path: dataset.metricFieldTree.path,
         field_index: -2,

@@ -1,3 +1,4 @@
+import { createFileNamer } from "./models/fileNames";
 import { makeZip } from "client-zip";
 import { isTauri } from "@tauri-apps/api/core";
 import { save } from "@tauri-apps/plugin-dialog";
@@ -68,26 +69,10 @@ export function exportItems(
   individual: ReadonlyMap<string, Interval>,
   shared: Interval | null,
 ): ExportItem[] {
-  const names = new Set<string>();
-  const nextCopy = new Map<string, number>();
+  const nameFor = createFileNamer();
   return datasets.map((dataset) => {
-    const { id, fileName, selectionOrdinal } = dataset.source;
-    const safe =
-      fileName
-        .replace(/[\\/\p{Cc}:*?"<>|]/gu, "_")
-        .replace(/\.csv$/i, "")
-        .trim() || "capture";
-    const key = safe.toLowerCase();
-    let name = safe + ".csv";
-    if (names.has(name.toLowerCase())) {
-      // Resume after the last duplicate, skipping any suffix already in an input name.
-      let copy = nextCopy.get(key) ?? 2;
-      do {
-        name = safe + " (" + copy++ + ").csv";
-      } while (names.has(name.toLowerCase()));
-      nextCopy.set(key, copy);
-    }
-    names.add(name.toLowerCase());
+    const { id, fileName, displayName, selectionOrdinal } = dataset.source;
+    const name = nameFor(displayName ?? fileName.replace(/(?:\.csv)?$/i, ".csv"));
     const file = input[selectionOrdinal];
     const times = clocks.get(dataset);
     const rows = dataset.metricStore.rowCount;

@@ -321,14 +321,6 @@
   }
 }
 @media (max-width: 600px) {
-  .ts-actions > div:first-child {
-    flex-basis: 100%;
-    min-width: 0;
-  }
-  .ts-actions cds-file {
-    max-width: 100%;
-    --control-width: 100%;
-  }
   .ts-actions[cds-layout] {
     column-gap: 8px;
   }
