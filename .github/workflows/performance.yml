@@ -45,9 +45,9 @@ jobs:
             import { readFile, writeFile } from "node:fs/promises";
             const path = "perf/environment.json";
             const template = JSON.parse(await readFile(path, "utf8"));
-            const cpu = (await readRuntimeEnvironment()).cpu;
+            const { cpu, os, nodeVersion } = await readRuntimeEnvironment();
             await writeFile(path, JSON.stringify({ ...template, profile: "github-hosted-monitoring",
-              cpu, logicalCpuCount: 2, memoryBytes: 6 * 1024 ** 3 }));
+              cpu, os, nodeVersion, logicalCpuCount: 2, memoryBytes: 6 * 1024 ** 3 }));
           '
       - name: Measure base
         id: baseline

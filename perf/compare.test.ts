@@ -1054,6 +1054,13 @@ test("monitoring compares paired medians without enforcing a speed threshold", (
   expect(() =>
     monitoringSummary(base, { ...base, environment: { ...base.environment, cpu: "different" } }),
   ).toThrow("environment.cpu");
+  expect(monitoringSummary(null, base)).toContain(`Chromium ${base.environment.chromiumVersion}`);
+  expect(() =>
+    monitoringSummary(base, {
+      ...base,
+      environment: { ...base.environment, chromiumVersion: "different" },
+    }),
+  ).toThrow("environment.chromiumVersion");
 });
 
 test("monitoring keeps paired rows and standalone measurements after scenario failures", () => {

@@ -84,6 +84,8 @@ export function monitoringSummary(base: PerfRunReport | null, current: PerfRunRe
       ? `Base \`${base.commit}\` → candidate \`${current.commit}\``
       : `Candidate \`${current.commit}\``,
     "",
+    `Chromium ${current.environment.chromiumVersion} · Node ${current.environment.nodeVersion}`,
+    "",
     ...(current.parserComparison ? parserSummary(base, current) : []),
     "| Scenario | Metric | Base | Candidate | Change |",
     "|---|---|---:|---:|---:|",

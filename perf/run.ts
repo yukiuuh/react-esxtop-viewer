@@ -552,9 +552,10 @@ const main = async (): Promise<void> => {
     browser = await chromium.launch(launchOptions);
     await verifyServedBuildIdentity(browser, options.baseURL, buildId);
     const browserVersion = browser.version();
-    const expectedChromiumVersion =
-      environmentTemplate.chromiumVersion.match(/\d+\.\d+\.\d+\.\d+/u)?.[0];
-    if (expectedChromiumVersion && !browserVersion.includes(expectedChromiumVersion)) {
+    if (
+      environmentTemplate.profile === "reference-chromium" &&
+      browserVersion !== environmentTemplate.chromiumVersion
+    ) {
       throw new Error(
         `Reference Chromium mismatch: expected ${environmentTemplate.chromiumVersion}, received ${browserVersion}`,
       );
