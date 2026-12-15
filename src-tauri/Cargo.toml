@@ -1,6 +1,6 @@
 [package]
 name = "app"
-version = "0.4.2"
+version = "0.5.0"
 description = "Chart and export VMware ESXi performance counters from esxtop captures"
 authors = ["Yuki Hanayama"]
 license = "MIT"
