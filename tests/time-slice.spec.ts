@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
 import { REAL_FIXTURE_PATH } from "../scripts/lib/real-data-fingerprint";
 
@@ -11,6 +12,8 @@ const capture = (name: string, host: string, times: string[]) => {
       mimeType: "text/csv",
       buffer: Buffer.from([header, ...lines].join("\r\n") + "\r\n"),
     },
+    rows: (first: number, end: number) =>
+      Buffer.from([header, ...lines.slice(first, end)].join("\r\n") + "\r\n"),
   };
 };
 const clockTimes = (day: string, count: number) =>
@@ -18,10 +21,18 @@ const clockTimes = (day: string, count: number) =>
 const load = async (page: Page, captures: ReturnType<typeof capture>[]) => {
   await page.goto("/");
   await expect(page.getByTestId("slice-action")).toHaveCount(0);
+  const csv = page.getByTestId("export-csv");
+  await expect(csv).toBeVisible();
+  await expect(csv).toBeDisabled();
   await expect(page.getByTestId("export-chart")).toBeDisabled();
   await page.getByTestId("file-input").setInputFiles(captures.map((c) => c.file));
   await expect(page.locator("cds-file")).toContainText("Loaded");
+  await expect(csv).toBeEnabled();
   await expect(page.getByTestId("export-chart")).toBeDisabled();
+  await expect(page.locator("cds-file").locator("cds-button").first()).toHaveText(
+    captures.length === 1 ? "1 File" : captures.length + " Files",
+  );
+  await expect(page.locator(".ts-actions")).not.toContainText(".csv");
   await expect(page.getByTestId("slice-action")).toHaveText("");
   expect(await page.evaluate(() => window.__ESXTOP_PERF_DRIVER__?.selectMetric("leaf"))).toBe(true);
   await expect(page.locator(".plotly-chart .main-svg").first()).toBeVisible();
@@ -45,6 +56,14 @@ const readPlot = (page: Page) =>
       title: chart._fullLayout.title.text,
     };
   });
+const download = async (page: Page, action: string) => {
+  const [file] = await Promise.all([
+    page.waitForEvent("download"),
+    page.getByTestId(action).click(),
+  ]);
+  return { name: file.suggestedFilename(), bytes: await readFile(await file.path()) };
+};
+
 test("the chart toolbar keeps zoom, pan and reset without point selection", async ({ page }) => {
   await load(page, [capture("cpu.csv", "host", clockTimes("03/16/2026", 21))]);
   await page.locator(".plotly-chart").hover();
@@ -57,7 +76,9 @@ test("the chart toolbar keeps zoom, pan and reset without point selection", asyn
   ).toHaveCount(0);
 });
 
-test("a diagonal drag zooms only the time axis on the full-width capture", async ({ page }) => {
+test("a diagonal drag zooms only time and exports matching rows from the full-width capture", async ({
+  page,
+}) => {
   await page.goto("/");
   await page.getByTestId("file-input").setInputFiles(REAL_FIXTURE_PATH);
   await expect(page.locator("cds-file")).toContainText("Loaded");
@@ -73,6 +94,15 @@ test("a diagonal drag zooms only the time axis on the full-width capture", async
   await page.mouse.move(box.x + box.width * 0.55, box.y + box.height * 0.8, { steps: 6 });
   await page.mouse.up();
   await expect.poll(() => readPlot(page)).toMatchObject({ rows: 10, yFixed: true, yAuto: true });
+  const output = await download(page, "export-csv");
+  const raw = await readFile(REAL_FIXTURE_PATH);
+  const starts = [0];
+  for (let i = raw.indexOf(10); i >= 0; i = raw.indexOf(10, i + 1)) starts.push(i + 1);
+  const original = Buffer.concat([
+    raw.subarray(0, starts[1]),
+    raw.subarray(starts[46], starts[56]),
+  ]);
+  expect(output.bytes.equals(original)).toBe(true);
   await area.dblclick();
   await expect.poll(async () => (await readPlot(page)).rows).toBe(100);
   await expect(page.getByTestId("slice-action")).toHaveAttribute("data-active", "false");
@@ -102,7 +132,7 @@ test("vertical drags leave the chart unchanged and the Y axis scales with the ti
   expect((await readPlot(page)).yRange[1]).toBeLessThan(before.yRange[1]!);
 });
 
-test("slider previews preserve chart size, Cancel restores the view and Apply keeps the selected rows", async ({
+test("slider previews without resizing the chart, Cancel restores it and Apply exports the original rows", async ({
   page,
 }) => {
   const input = capture("cpu.csv", "host", clockTimes("03/16/2026", 21));
@@ -149,8 +179,13 @@ test("slider previews preserve chart size, Cancel restores the view and Apply ke
   await expect(start).toHaveValue("09:00:06");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
+  const output = await download(page, "export-csv");
+  expect(output.name).toContain("cpu_03162026-090005_03162026-090012");
+  expect(output.bytes.equals(input.rows(3, 7))).toBe(true);
   await page.getByRole("button", { name: "remove file" }).click();
   await expect(clock).toHaveCount(0);
+  await expect(page.getByTestId("export-csv")).toBeVisible();
+  await expect(page.getByTestId("export-csv")).toBeDisabled();
 });
 
 test("midnight: a shared axis uses each capture's own samples, even for duplicate filenames", async ({
@@ -183,6 +218,16 @@ test("midnight: a shared axis uses each capture's own samples, even for duplicat
   await expect(page.locator(".ts-count")).toHaveText("2 of 3 rows");
   await page.getByTestId("slice-apply").click();
   await expect.poll(() => readPlot(page)).toMatchObject({ range, rows: 2 });
+  await page.getByTestId("export-csv").click();
+  await expect(page.getByRole("checkbox", { name: "host (2).csv" })).toBeChecked();
+  await page.getByTestId("csv-all").press("Space");
+  const zip = await download(page, "csv-confirm");
+  expect(zip.name).toMatch(/\.zip$/);
+  expect(zip.bytes.readUInt32LE(0)).toBe(0x04034b50);
+  for (const part of [a.rows(1, 4), b.rows(0, 2)]) expect(zip.bytes.includes(part)).toBe(true);
+  expect(zip.bytes.includes("23:59:50")).toBe(false);
+  expect(zip.bytes.includes("00:00:16")).toBe(false);
+  expect(zip.bytes.includes("host (2).csv")).toBe(true);
 });
 
 test("independent captures remember their ranges after switching off shared time", async ({
@@ -204,6 +249,10 @@ test("independent captures remember their ranges after switching off shared time
   await file.selectOption({ index: 0 });
   await page.getByTestId("slice-apply").click();
   await expect(page.locator(".ts-empty")).toContainText("No samples");
+  await page.getByTestId("export-csv").click();
+  await expect(page.getByRole("checkbox", { name: "first.csv" })).toBeDisabled();
+  await page.getByTestId("csv-all").press("Space");
+  expect((await download(page, "csv-confirm")).bytes.equals(last.rows(7, 10))).toBe(true);
   await clock.click();
   await share.uncheck();
   await expect(start).toHaveValue("09:00:06");
@@ -211,4 +260,74 @@ test("independent captures remember their ranges after switching off shared time
   await expect(start).toHaveValue("09:00:14");
   await page.getByTestId("slice-apply").click();
   await expect.poll(async () => (await readPlot(page)).rows).toBe(3);
+  await page.getByTestId("export-csv").click();
+  await page.getByTestId("csv-all").press("Space");
+  const zip = await download(page, "csv-confirm");
+  expect(zip.bytes.includes(first.rows(3, 10))).toBe(true);
+  expect(zip.bytes.includes(last.rows(7, 10))).toBe(true);
+});
+
+test("CSV filtering and sorting preserve selected files and leave the chart unchanged", async ({
+  page,
+}) => {
+  const a = capture("active.csv", "main", clockTimes("01/01/2026", 4));
+  const b = capture("host-10.csv", "b", clockTimes("12/31/2025", 10));
+  const c = capture("host-2.csv", "c", clockTimes("01/02/2026", 3));
+  const other = capture("other.csv", "d", clockTimes("01/02/2026", 5));
+  await load(page, [a, b, c, other]);
+  const before = await readPlot(page);
+  await page.getByTestId("export-csv").click();
+  const dialog = page.getByTestId("csv-dialog");
+  const filter = dialog.getByRole("searchbox");
+  const names = dialog.locator("cds-grid-row label");
+  const sort = (column: string) =>
+    dialog.getByRole("button", { name: "Sort by " + column }).click();
+
+  await expect(dialog.getByRole("checkbox", { name: "active.csv" })).toBeChecked();
+  await filter.fill("HOST-");
+  await expect(dialog.getByRole("status")).toContainText("1 selected file is hidden");
+  await sort("File");
+  await expect(names).toHaveText(["host-2.csv", "host-10.csv"]);
+  await sort("First sample");
+  await expect(names.first()).toHaveText("host-10.csv");
+  await sort("Rows");
+  await expect(names.first()).toHaveText("host-2.csv");
+  await dialog.locator("cds-grid-column cds-checkbox").click();
+  await expect(dialog.getByRole("status")).toContainText("3 files selected");
+  await dialog.getByText("host-2.csv", { exact: true }).click();
+  await filter.fill("absent");
+  await expect(dialog.getByText("No matching files")).toBeVisible();
+  await expect(dialog.getByTestId("csv-all")).toBeDisabled();
+  await filter.press("Escape");
+  await expect(names).toHaveCount(4);
+  await expect(dialog.getByTestId("csv-confirm")).toHaveText("Download ZIP");
+  const zip = await download(page, "csv-confirm");
+  expect(zip.bytes.includes(a.file.buffer)).toBe(true);
+  expect(zip.bytes.includes(b.file.buffer)).toBe(true);
+  expect(zip.bytes.includes(c.file.buffer)).toBe(false);
+  expect(zip.bytes.includes(other.file.buffer)).toBe(false);
+  expect(await readPlot(page)).toEqual(before);
+});
+
+test("CSV select all includes matching files outside the grid viewport", async ({ page }) => {
+  const files = Array.from({ length: 60 }, (_, i) =>
+    capture("host-" + i + ".csv", "host-" + i, clockTimes("03/16/2026", 4)),
+  );
+  await load(page, files);
+  await page.getByTestId("export-csv").click();
+  const dialog = page.getByTestId("csv-dialog");
+  const grid = dialog.getByRole("grid");
+  await expect(grid).toHaveAttribute("aria-rowcount", "61");
+  await expect(grid.getByText("host-59.csv", { exact: true })).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Deselect all" }).click();
+  await expect(dialog.getByTestId("csv-confirm")).toBeDisabled();
+  await dialog.getByTestId("csv-all").press("Space");
+  await expect(dialog.getByRole("status")).toContainText("60 files selected");
+  await grid.hover();
+  await page.mouse.wheel(0, 3000);
+  await expect(grid.getByRole("checkbox", { name: "host-59.csv" })).toBeChecked();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await page.getByTestId("export-csv").click();
+  await expect(dialog.getByTestId("csv-confirm")).toHaveText("Download CSV");
+  await expect(grid.getByRole("checkbox", { name: "host-0.csv" })).toBeChecked();
 });

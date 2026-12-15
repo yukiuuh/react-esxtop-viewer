@@ -118,11 +118,7 @@
   gap: 8px;
   margin: 0;
   font-size: 14px;
-}
-.ts-switch {
   min-height: 32px;
-}
-.ts-switch {
   cursor: pointer;
   color: #173545;
 }
@@ -287,6 +283,13 @@
   min-width: 0;
   font-size: 13px;
 }
+.ts-actions {
+  flex-wrap: wrap;
+}
+.ts-actions cds-button {
+  white-space: nowrap;
+}
+
 .ts-empty {
   display: flex;
   align-items: center;
@@ -317,6 +320,20 @@
     margin-block-start: 18px;
   }
 }
+@media (max-width: 600px) {
+  .ts-actions > div:first-child {
+    flex-basis: 100%;
+    min-width: 0;
+  }
+  .ts-actions cds-file {
+    max-width: 100%;
+    --control-width: 100%;
+  }
+  .ts-actions[cds-layout] {
+    column-gap: 8px;
+  }
+}
+
 @media (max-width: 576px) {
   .ts-content {
     gap: 24px;

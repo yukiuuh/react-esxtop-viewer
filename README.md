@@ -20,6 +20,10 @@ Click the clock icon in the header to preview a range with the slider or enter e
 
 Each file has its own range by default. Enable **Use shared range** to compare files over the same period.
 
+## Export CSV
+
+**Export CSV** saves the rows in each file's time range, preserving the original header and all columns. Select multiple files to download a ZIP with one CSV per file.
+
 ## CSV settings
 
 Open **Settings** with the gear in the upper right. **Save** stores your choices in this browser and reloads the selected files.
