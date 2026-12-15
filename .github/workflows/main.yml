@@ -12,7 +12,7 @@ on:
     inputs:
       suite:
         type: choice
-        options: [web, desktop, smoke, compare, all]
+        options: [web, desktop, smoke, compare, runtime, all]
         default: web
         required: true
       base:
@@ -31,58 +31,65 @@ jobs:
   plan:
     runs-on: ubuntu-slim
     outputs:
-      suite: ${{ steps.select.outputs.suite }}
+      web: ${{ steps.select.outputs.web }}
+      desktop: ${{ steps.select.outputs.desktop }}
+      smoke: ${{ steps.select.outputs.smoke }}
+      compare: ${{ steps.select.outputs.compare }}
+      runtime: ${{ steps.select.outputs.runtime }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: github.event_name == 'pull_request'
         with:
           fetch-depth: 2
           persist-credentials: false
-          sparse-checkout: README.md
+          sparse-checkout: |
+            /Dockerfile
+            /package.json
+            /scripts/ci_plan.py
+            /scripts/test_ci_plan.py
           sparse-checkout-cone-mode: false
+      - run: python3 -m unittest discover -s scripts -p test_ci_plan.py
       - id: select
         env:
+          AUTHOR: ${{ github.event.pull_request.user.login }}
           BASE: ${{ github.event.pull_request.base.sha }}
           SUITE: ${{ inputs.suite }}
-        run: |
-          case "$GITHUB_EVENT_NAME" in
-            pull_request)
-              SUITE=all
-              if git diff --quiet --no-renames "$BASE" HEAD -- . ':!docs/**' ':!*.md'; then
-                SUITE=docs
-              fi ;;
-            push)
-              SUITE=web
-              if [[ "$GITHUB_REF" == refs/tags/v* ]]; then SUITE=release; fi ;;
-            schedule) SUITE=smoke ;;
-            workflow_dispatch) ;;
-            *) exit 1 ;;
-          esac
-          echo "suite=$SUITE" >> "$GITHUB_OUTPUT"
+        run: python3 scripts/ci_plan.py
 
   security:
     uses: ./.github/workflows/security.yml
 
   web:
     needs: plan
-    if: contains(fromJSON('["web","all","release"]'), needs.plan.outputs.suite)
+    if: needs.plan.outputs.web == 'true'
     uses: ./.github/workflows/web.yml
 
   desktop:
     needs: plan
-    if: contains(fromJSON('["desktop","all","release"]'), needs.plan.outputs.suite)
+    if: needs.plan.outputs.desktop == 'true'
     uses: ./.github/workflows/tauri.yml
 
   performance:
     needs: plan
-    if: contains(fromJSON('["smoke","compare","all","release"]'), needs.plan.outputs.suite)
+    if: needs.plan.outputs.smoke == 'true' || needs.plan.outputs.compare == 'true'
     uses: ./.github/workflows/performance.yml
     with:
-      base: ${{ github.event.pull_request.base.sha || ((inputs.suite == 'compare' || inputs.suite == 'all') && (inputs.base || 'main')) || '' }}
+      base: ${{ needs.plan.outputs.compare == 'true' && (github.event.pull_request.base.sha || inputs.base || 'main') || '' }}
+
+  runtime:
+    needs: plan
+    if: needs.plan.outputs.runtime == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: docker build --target runtime -t viewer-runtime .
+      - run: bash scripts/check-runtime.sh viewer-runtime
 
   draft:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [web, security, desktop, performance]
+    needs: [web, security, desktop, performance, runtime]
     runs-on: ubuntu-slim
     permissions:
       actions: read

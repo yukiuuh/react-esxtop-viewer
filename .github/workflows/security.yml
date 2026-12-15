@@ -13,6 +13,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /scripts/check-version.py
+            /package.json
+            /yarn.lock
+            /src-tauri/tauri.conf.json
+            /src-tauri/Cargo.toml
+            /src-tauri/Cargo.lock
+            /wasm-csv/Cargo.toml
+            /wasm-csv/Cargo.lock
       - name: Check release versions
         run: python3 scripts/check-version.py
       - name: Scan locked dependencies

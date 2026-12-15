@@ -455,7 +455,8 @@ test.describe("real esxtop fixture", () => {
     await selectLeaf(0, 1);
     await page.waitForTimeout(250);
     const chart = page.locator(".plotly-chart");
-    const firstTitle = await chart.locator(".gtitle").textContent();
+    const title = chart.locator(".gtitle");
+    const firstTitle = await title.textContent({ timeout: 30_000 });
     expect(firstTitle).toBeTruthy();
     await chart.evaluate((chartElement) => {
       const plotlyChart = chartElement as HTMLElement & {
@@ -479,7 +480,7 @@ test.describe("real esxtop fixture", () => {
     });
 
     await selectLeaf(1, 2);
-    await expect(chart.locator(".gtitle")).not.toHaveText(firstTitle ?? "");
+    await expect(title).not.toHaveText(firstTitle ?? "");
     await expect(chart).toHaveAttribute("data-e2e-instance", "same-instance-leaf-switch");
     await page.waitForTimeout(250);
     await expect(chart).toHaveAttribute("data-e2e-afterplot-count", "1");
@@ -490,7 +491,8 @@ test.describe("real esxtop fixture", () => {
       ),
     ).toBe(0);
 
-    const secondTitle = await chart.locator(".gtitle").textContent();
+    const secondTitle = await title.textContent({ timeout: 30_000 });
+    expect(secondTitle).toBeTruthy();
     const rapidSelections = await page.evaluate(async () => {
       const driver = window.__ESXTOP_PERF_DRIVER__;
       const first = driver?.selectMetric("leaf", 2) ?? false;
@@ -508,7 +510,7 @@ test.describe("real esxtop fixture", () => {
       { timeout: 10 * 60 * 1000 },
     );
     await page.waitForTimeout(250);
-    await expect(chart.locator(".gtitle")).not.toHaveText(secondTitle ?? "");
+    await expect(title).not.toHaveText(secondTitle ?? "");
     await expect(chart).toHaveAttribute("data-e2e-afterplot-count", "3");
     await expect(chart).toHaveAttribute("data-e2e-measured-count-at-afterplot", "4");
 

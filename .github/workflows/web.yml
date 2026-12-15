@@ -28,10 +28,10 @@ jobs:
           docker compose version
 
       - name: Build the shared dev-test image
-        id: docker_image
         run: docker compose build workspace
 
       - name: Align dependency volume ownership with the runner
+        id: workspace
         run: |
           docker compose run --rm \
             --user 0:0 \
@@ -43,7 +43,7 @@ jobs:
             ' _ "${CONTAINER_UID}" "${CONTAINER_GID}"
 
       - name: Enforce zero type holes
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace.outcome == 'success' }}
         run: |
           docker compose run --rm \
             --user "${CONTAINER_UID}:${CONTAINER_GID}" \
@@ -53,7 +53,7 @@ jobs:
             --output artifacts/perf/type-holes.json
 
       - name: Typecheck
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace.outcome == 'success' }}
         run: |
           docker compose run --rm \
             --user "${CONTAINER_UID}:${CONTAINER_GID}" \
@@ -61,7 +61,7 @@ jobs:
             workspace yarn typecheck
 
       - name: Lint
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace.outcome == 'success' }}
         run: |
           docker compose run --rm \
             --user "${CONTAINER_UID}:${CONTAINER_GID}" \
@@ -69,7 +69,7 @@ jobs:
             workspace yarn lint
 
       - name: Unit tests with WebAssembly and TypeScript
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace.outcome == 'success' }}
         run: |
           docker compose run --rm \
             --user "${CONTAINER_UID}:${CONTAINER_GID}" \
@@ -77,7 +77,7 @@ jobs:
             workspace sh -ec 'yarn test:unit && ESXTOP_CSV_PARSER=js yarn test:unit'
 
       - name: Verify the complete real-data fixture
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace.outcome == 'success' }}
         shell: bash
         run: |
           set -o pipefail
@@ -88,6 +88,7 @@ jobs:
             | tee artifacts/diagnostics/playwright-console.log
 
       - name: Check chart and exports under the desktop content policy
+        if: ${{ !cancelled() && steps.workspace.outcome == 'success' }}
         run: |
           docker compose run --rm \
             --user "${CONTAINER_UID}:${CONTAINER_GID}" \
@@ -96,7 +97,7 @@ jobs:
 
       - name: Record canonical production bundle metrics
         id: bundle_budget
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace.outcome == 'success' }}
         shell: bash
         run: |
           set -o pipefail
@@ -109,7 +110,7 @@ jobs:
             | tee artifacts/diagnostics/build-budget-console.log
 
       - name: Build the web application in Docker
-        if: ${{ always() && steps.docker_image.outcome == 'success' }}
+        if: ${{ !cancelled() && steps.workspace.outcome == 'success' }}
         shell: bash
         run: |
           docker compose run --rm \

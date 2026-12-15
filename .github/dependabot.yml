@@ -6,17 +6,39 @@ updates:
       interval: weekly
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 3
+    groups:
+      # Web and desktop use different distributions of the same renderer.
+      plotly:
+        patterns: ["plotly.js-dist-min", "plotly.js-strict-dist-min"]
+      runtime:
+        dependency-type: production
+        update-types: [minor, patch]
+      tooling:
+        dependency-type: development
+        update-types: [minor, patch]
   - package-ecosystem: cargo
     directories: ["/src-tauri", "/wasm-csv"]
     schedule:
       interval: weekly
     cooldown:
       default-days: 7
+    open-pull-requests-limit: 2
+    groups:
+      rust-dependencies:
+        patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: "/"
     schedule:
       interval: weekly
+    open-pull-requests-limit: 2
+    groups:
+      actions:
+        patterns: ["*"]
+        update-types: [minor, patch]
   - package-ecosystem: docker
     directory: "/"
     schedule:
       interval: weekly
+    open-pull-requests-limit: 2

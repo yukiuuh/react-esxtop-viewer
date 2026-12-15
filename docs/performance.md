@@ -42,12 +42,13 @@ Use **Desktop builds → Run workflow** to test one OS. Linux runs the built app
 
 ## Continuous integration
 
-- Pull requests into `main` run web checks, desktop builds and a paired R1–R8 benchmark. Documentation-only PRs run dependency and version checks only.
+- Pull requests into `main` run web checks, desktop builds and a paired R1–R8 benchmark. Documentation-only PRs skip these jobs. Docker and nginx changes also test the production image.
+- [Dependabot checks](../scripts/ci_plan.py) follow the affected packages. For example, Playwright runs web checks and smoke, while Tauri crates run desktop builds. Unclassified changes keep the full suite. All PRs check locked dependencies and versions.
 - Pushes to `main` run web and security checks without deploying. Weekly runs check dependencies and versions and run R1–R8 once after warm-up.
-- A `v<version>` tag on a commit in `main` creates a draft release with desktop installers and `pages-<commit>.tar.gz` after web, desktop, security and smoke checks pass.
+- A `v<version>` tag on a commit in `main` creates a draft release with desktop installers and `pages-<commit>.tar.gz` after web, desktop, runtime image, security and smoke checks pass.
 - Publish the draft as a stable release to deploy the attached Pages build. The `github-pages` environment must allow `v*` tags. If deployment fails, rerun the Pages workflow for that release.
 
-PR benchmarks run the base and proposed merge sequentially on one runner. To compare manually, select **CI → Run workflow → compare**, choose the candidate ref and enter the base revision.
+PR benchmarks run the base and proposed merge sequentially on one runner using the candidate’s Playwright browser. Reports must match on Chromium and Node versions. Only reference runs require the versions in `perf/environment.json`. To compare manually, select **CI → Run workflow → compare**, choose the candidate ref and enter the base revision.
 
 - R1 (one file) and R2 (two files) alternate TypeScript and WASM in the same build. Warm-ups compare decoded values, timestamps, headers, fields and trees. R1 also blocks WASM compilation with parallel loading off to verify the TypeScript fallback. Each timed import checks which parser ran.
 - R3–R8 use the default parser. The summary shows medians and advisory changes. A dash means no comparable value. Numeric parse time sums conversion work across streams. Peak memory covers the container.
