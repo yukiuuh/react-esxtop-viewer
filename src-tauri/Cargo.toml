@@ -1,10 +1,10 @@
 [package]
 name = "app"
-version = "0.1.0"
-description = "A Tauri App"
-authors = ["you"]
-license = ""
-repository = ""
+version = "0.4.2"
+description = "Chart and export VMware ESXi performance counters from esxtop captures"
+authors = ["Yuki Hanayama"]
+license = "MIT"
+repository = "https://github.com/yukiuuh/react-esxtop-viewer"
 default-run = "app"
 edition = "2021"
 rust-version = "1.94"

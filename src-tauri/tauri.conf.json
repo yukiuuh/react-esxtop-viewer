@@ -24,7 +24,7 @@
       "digestAlgorithm": "sha256",
       "timestampUrl": ""
     },
-    "longDescription": "",
+    "longDescription": "Compare esxtop CSV captures, adjust time ranges and export charts or CSV data.",
     "macOS": {
       "entitlements": null,
       "exceptionDomain": "",
@@ -33,7 +33,7 @@
       "signingIdentity": null
     },
     "resources": [],
-    "shortDescription": "",
+    "shortDescription": "View VMware ESXi performance counters from esxtop captures",
     "linux": {
       "deb": {
         "depends": []
@@ -42,7 +42,7 @@
   },
   "productName": "esxtop-viewer",
   "mainBinaryName": "esxtop-viewer",
-  "version": "0.3.0",
+  "version": "../package.json",
   "identifier": "com.yukiuuh.react-esxtop-viewer",
   "plugins": {},
   "app": {
