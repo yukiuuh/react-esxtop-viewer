@@ -34,9 +34,11 @@ Outside Docker, install rustup. Vite runs Cargo with the [pinned toolchain](../w
 
 Under **Settings → CSV parser**, choose **TypeScript** to bypass WebAssembly. Filter the browser console for `[esxtop:csv]`. The final `Parsed` message reports `parser=wasm` for WebAssembly and `parser=js` for TypeScript. If WebAssembly initialization fails, the worker logs the cause and continues in TypeScript (`parser=bytes`).
 
-## Desktop versions
+## Desktop builds
 
 Keep `package.json` and the application package in `src-tauri/Cargo.toml` and `Cargo.lock` in sync. Run `python3 scripts/check-version.py` with Python 3.11 or later. Tauri reads the display version from `package.json`.
+
+Use **Desktop builds → Run workflow** to test one OS. Linux runs the built application through Tauri WebDriver. Windows starts the release executable and attaches EdgeDriver to its WebView2 instance. Both platforms test CSV import, chart rendering and time slicing. Linux also verifies CSV, PNG and ZIP files saved through native dialogs. macOS builds both architectures without WebDriver.
 
 ## Continuous integration
 
