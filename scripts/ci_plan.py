@@ -6,11 +6,14 @@ import re
 import subprocess
 import sys
 
-FULL = {"web", "desktop", "compare"}
+DESKTOP = {"desktop", "macos"}
+FRONTEND = {"web", "desktop", "compare"}
+ALL = FRONTEND | {"macos", "runtime"}
 SUITES = {
-    "all": FULL | {"runtime"},
-    "release": {"web", "desktop", "smoke", "runtime"},
-    **{job: {job} for job in ("web", "desktop", "compare", "smoke", "runtime")},
+    "all": ALL,
+    "release": DESKTOP | {"web", "runtime", "smoke"},
+    "desktop": DESKTOP,
+    **{job: {job} for job in ("web", "compare", "smoke", "runtime")},
 }
 
 
@@ -20,56 +23,97 @@ def npm_checks(before, after):
     changed = False
     for section in ("dependencies", "devDependencies"):
         a, b = old.pop(section, {}), new.pop(section, {})
-        if a.keys() != b.keys():
-            return FULL
-        for name in a:
-            if a[name] == b[name]:
+        for name in a.keys() | b.keys():
+            if a.get(name) == b.get(name):
                 continue
             changed = True
-            if name.startswith("@tauri-apps/") or name == "plotly.js-strict-dist-min":
-                checks.add("desktop")
+            if name.startswith("@tauri-apps/"):
+                checks.update(DESKTOP)
             elif section == "dependencies":
-                checks.add("compare")
+                checks.update(FRONTEND)
             elif name in ("tsx", "@playwright/test"):
                 checks.add("smoke")
+                if name == "tsx":
+                    checks.add("desktop")
             elif not name.startswith("@types/") and name not in ("fflate", "vitest"):
-                return FULL
-    if not changed or old != new:
-        return FULL
-    if "compare" in checks:
-        checks.discard("smoke")
+                checks.update(FRONTEND)
+    # Changes to build scripts, resolutions or package metadata can affect packaging.
+    if old != new or not changed:
+        return ALL
     return checks
 
 
-def pr_checks(paths, bot, versions):
-    paths = {p for p in paths if not p.startswith("docs/") and not p.endswith(".md")}
-    if not paths:
+def docker_checks(before, after):
+    # Only a change confined to the nginx base image can skip the web build.
+    pattern = r"^FROM nginx[:@]\S+ "
+    a, b = (re.subn(pattern, "FROM ", text, flags=re.M) for text in (before, after))
+    if a == b and a[1] == 1 and before != after:
+        return {"runtime"}
+    checks = {"web", "runtime"}
+    # The csv-wasm build precedes the Node stages.
+    if before.partition("FROM node:")[0] != after.partition("FROM node:")[0]:
+        checks.add("smoke")
+    return checks
+
+
+def file_checks(path):
+    if path.startswith("docs/") or path.endswith(".md") or path in {
+        "LICENSE", ".github/dependabot.yml", ".github/workflows/security.yml",
+        "scripts/check-version.py",
+    }:
         return set()
-    runtime = {"runtime"} if any(
-        p in {"Dockerfile", ".dockerignore", "scripts/check-runtime.sh"} or p.startswith("nginx/")
-        for p in paths
-    ) else set()
-    if bot:
-        if "package.json" in paths and paths <= {"package.json", "yarn.lock"}:
-            return npm_checks(*versions("package.json"))
-        if paths <= {"src-tauri/Cargo.toml", "src-tauri/Cargo.lock"}:
-            return {"desktop"}
-        if paths <= {"wasm-csv/Cargo.toml", "wasm-csv/Cargo.lock"}:
-            return {"web", "compare"}
-        if paths == {"Dockerfile"}:
-            old, new = versions("Dockerfile")
-            for image in ("nginx", "node", "rust"):
-                pattern = rf"^FROM {image}[:@]\S+ "
-                a, b = (re.subn(pattern, "FROM ", text, flags=re.M) for text in (old, new))
-                if a == b and a[1] == 1:
-                    return {"runtime"} if image == "nginx" else {"runtime", "web"}
-        if paths == {".github/workflows/tauri.yml"}:
-            return {"desktop"}
-        if paths == {".github/workflows/web.yml"}:
-            return {"web"}
-        if paths == {".github/workflows/performance.yml"}:
-            return {"compare"}
-    return FULL | runtime
+    if path.startswith("nginx/") or path == "scripts/check-runtime.sh":
+        return {"runtime"}
+    if path == ".dockerignore":
+        return {"web", "runtime"}
+    if path == "compose.perf.yaml" or path == ".github/workflows/performance.yml":
+        return {"compare"}
+    if path.startswith((".devcontainer/", "docker/")) or path == "compose.yaml":
+        return {"web"}
+    if path == "src-tauri/tauri.conf.json":
+        return DESKTOP | {"web", "runtime"}
+    if path.startswith("src-tauri/") or path == ".github/workflows/tauri.yml":
+        return DESKTOP
+    if path == "scripts/desktop-e2e.ts":
+        return {"desktop"}
+    if path.endswith((".test.ts", ".test.tsx", ".d.ts")):
+        return {"web"}
+    if path.startswith(("perf/", "src/perf/")) or path == "src/devPerf.ts":
+        return {"web", "compare"}
+    if path.startswith("tests/fixtures/") or path == "scripts/lib/real-data-fingerprint.ts":
+        return {"web", "compare"}
+    if path.startswith("tests/") or path in {
+        "playwright.config.ts", "scripts/build-budget.ts", "scripts/check-type-holes.ts",
+        "scripts/lib/check-csv-zip.ts", "scripts/update-real-fixture.ts",
+        ".github/workflows/web.yml", ".prettierignore",
+    }:
+        return {"web"}
+    if path.startswith((
+        "wasm-csv/", "src/parsers/", "src/services/", "src/models/", "src/chart",
+        "src/adapters/plotly", "src/PerformanceChart", "src/metric", "src/TreeNode",
+        "src/MultiFileMetricBrowser", "src/filterDebounce", "src/hooks/useMetricViewPerf",
+    )):
+        return FRONTEND
+    if path.startswith(("src/", "public/")) or path == "index.html":
+        return {"web", "desktop", "smoke"}
+    # Shared build inputs, CI routing and unknown paths need conservative coverage.
+    return ALL
+
+
+def pr_checks(paths, versions):
+    checks = set()
+    for path in paths:
+        if path == "package.json":
+            checks.update(npm_checks(*versions(path)))
+        elif path == "yarn.lock" and "package.json" in paths:
+            continue
+        elif path == "Dockerfile":
+            checks.update(docker_checks(*versions(path)))
+        else:
+            checks.update(file_checks(path))
+    if "compare" in checks:
+        checks.discard("smoke")
+    return checks
 
 
 def git(*args):
@@ -84,25 +128,25 @@ def select(event, ref, suite):
         def versions(path):
             return git("show", f"{base}:{path}"), git("show", f"HEAD:{path}")
 
-        return pr_checks(set(paths) - {""}, os.environ["AUTHOR"] == "dependabot[bot]", versions)
+        return pr_checks(set(paths) - {""}, versions)
     if event == "schedule":
-        return {"smoke"}
+        return DESKTOP | {"smoke"}
     if event == "push":
-        return SUITES["release" if ref.startswith("refs/tags/v") else "web"]
+        return SUITES["release"] if ref.startswith("refs/tags/v") else set()
     if event == "workflow_dispatch":
         return SUITES[suite]
     raise ValueError(event)
 
 
 def expected_results(jobs):
-    if jobs - {"web", "desktop", "runtime", "compare", "smoke"} or {"compare", "smoke"} <= jobs:
+    if jobs - (ALL | {"smoke"}) or {"compare", "smoke"} <= jobs:
         raise ValueError(f"Invalid CI selection: {jobs}")
     required = {"plan", "security"} | jobs
     if jobs & {"smoke", "compare"}:
         required.add("performance")
     return {
         name: "success" if name in required else "skipped"
-        for name in ("plan", "security", "web", "desktop", "performance", "runtime")
+        for name in ("plan", "security", "web", "desktop", "macos", "performance", "runtime")
     }
 
 

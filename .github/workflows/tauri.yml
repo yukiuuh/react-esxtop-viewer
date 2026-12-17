@@ -2,6 +2,10 @@ name: Desktop builds
 
 on:
   workflow_call:
+    inputs:
+      os:
+        type: string
+        required: true
   workflow_dispatch:
     inputs:
       os:
@@ -21,6 +25,7 @@ jobs:
       matrix:
         target: >-
           ${{ fromJSON(
+            inputs.os == 'webviews' && '["x86_64-unknown-linux-gnu","x86_64-pc-windows-msvc"]' ||
             inputs.os == 'windows' && '["x86_64-pc-windows-msvc"]' ||
             inputs.os == 'linux' && '["x86_64-unknown-linux-gnu"]' ||
             inputs.os == 'macos' && '["aarch64-apple-darwin","x86_64-apple-darwin"]' ||
@@ -37,6 +42,13 @@ jobs:
         with:
           node-version: "24.24.0"
           package-manager-cache: false
+      - name: Cache Cargo downloads
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+          key: cargo-${{ matrix.target }}-${{ hashFiles('src-tauri/Cargo.lock', 'wasm-csv/Cargo.lock') }}
       - name: Install pinned Rust toolchain
         run: |
           rustup toolchain install 1.100.1 --profile minimal --target ${{ matrix.target }},wasm32-unknown-unknown

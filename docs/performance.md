@@ -42,9 +42,9 @@ Use **Desktop builds → Run workflow** to test one OS. Linux runs the built app
 
 ## Continuous integration
 
-- Pull requests into `main` run web checks, desktop builds and a paired R1–R8 benchmark. Documentation-only PRs skip these jobs. Docker and nginx changes also test the production image.
-- [Dependabot checks](../scripts/ci_plan.py) follow the affected packages. For example, Playwright runs web checks and smoke, while Tauri crates run desktop builds. Unclassified changes keep the full suite. All PRs check locked dependencies and versions.
-- Pushes to `main` run web and security checks without deploying. Weekly runs check dependencies and versions and run R1–R8 once after warm-up.
+- Every PR checks versions and locked dependencies. The [CI plan](../scripts/ci_plan.py) combines the checks for all changed files, including Dependabot updates. Compare takes precedence over smoke.
+- Desktop checks run Linux and Windows WebView tests. Native and packaging changes also build both macOS targets.
+- Pushes to `main` run security checks only. Weekly runs check security, build all desktop targets and run R1–R8 once after warm-up.
 - A `v<version>` tag on a commit in `main` creates a draft release with desktop installers and `pages-<commit>.tar.gz` after web, desktop, runtime image, security and smoke checks pass.
 - Publish the draft as a stable release to deploy the attached Pages build. The `github-pages` environment must allow `v*` tags. If deployment fails, rerun the Pages workflow for that release.
 

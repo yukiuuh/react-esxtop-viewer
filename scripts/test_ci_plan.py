@@ -1,61 +1,86 @@
 import json
 import unittest
 
-from ci_plan import FULL, expected_results, pr_checks, select, verify_results
+from ci_plan import ALL, DESKTOP, FRONTEND, expected_results, pr_checks, select, verify_results
 
 
 class PlanTests(unittest.TestCase):
-    def test_regular_pr(self):
-        self.assertEqual(pr_checks({"package.json"}, False, None), FULL)
-        self.assertEqual(pr_checks({"src/app.ts", "Dockerfile"}, True, None), FULL | {"runtime"})
-        self.assertEqual(pr_checks({"docs/example.png", "README.md"}, False, None), set())
+    def test_paths(self):
+        for path, jobs in {
+            "docs/example.png": set(),
+            "README.md": set(),
+            "nginx/default.conf": {"runtime"},
+            "compose.yaml": {"web"},
+            ".devcontainer/devcontainer.json": {"web"},
+            "tests/time-slice.spec.ts": {"web"},
+            "src/chartLayout.test.ts": {"web"},
+            "src/App.tsx": {"web", "desktop", "smoke"},
+            "src/chartLayout.ts": FRONTEND,
+            "src/parsers/bodyWorker.ts": FRONTEND,
+            "src/MultiFileMetricBrowser.tsx": FRONTEND,
+            "wasm-csv/Cargo.lock": FRONTEND,
+            "src-tauri/Cargo.lock": DESKTOP,
+            "src-tauri/tauri.conf.json": DESKTOP | {"web", "runtime"},
+            "scripts/desktop-e2e.ts": {"desktop"},
+            ".github/workflows/tauri.yml": DESKTOP,
+            "perf/scenarios.ts": {"web", "compare"},
+            ".github/workflows/performance.yml": {"compare"},
+            "yarn.lock": ALL,
+            "scripts/ci_plan.py": ALL,
+            "new-build-input": ALL,
+        }.items():
+            with self.subTest(path=path):
+                self.assertEqual(pr_checks({path}, None), jobs)
 
-    def test_unknown_changes(self):
-        self.assertEqual(pr_checks({"yarn.lock"}, True, None), FULL)
-        self.assertEqual(pr_checks({"package.json"}, True, lambda _: ('{}', '{"scripts":{}}')), FULL)
+    def test_mixed_changes(self):
+        paths = {"src/App.tsx", "nginx/default.conf", "README.md"}
+        self.assertEqual(pr_checks(paths, None), {"runtime", "web", "desktop", "smoke"})
+        self.assertEqual(pr_checks(paths | {"src/chartLayout.ts"}, None), FRONTEND | {"runtime"})
+        self.assertEqual(pr_checks(paths | {"src-tauri/src/lib.rs", "wasm-csv/src/lib.rs"}, None), ALL)
 
-    def test_cargo(self):
-        self.assertEqual(pr_checks({"src-tauri/Cargo.lock"}, True, None), {"desktop"})
-        self.assertEqual(pr_checks({"wasm-csv/Cargo.lock"}, True, None), {"web", "compare"})
-        self.assertEqual(pr_checks({"src-tauri/Cargo.lock", "wasm-csv/Cargo.lock"}, True, None), FULL)
+    def test_container_changes(self):
+        old = "FROM rust:1 AS csv-wasm\nFROM node:24 AS dependencies\nFROM nginx:1 AS runtime"
+        def checks(new, *extra):
+            return pr_checks({"Dockerfile", *extra}, lambda _: (old, new))
 
-    def test_docker(self):
-        for image in ("nginx", "node", "rust"):
-            old = f"FROM {image}:1@sha256:a AS stage\nRUN true"
-            new = old.replace(":1", ":2")
-            self.assertEqual(pr_checks({"Dockerfile"}, True, lambda _: (old, new)),
-                             {"runtime"} if image == "nginx" else {"runtime", "web"})
-            self.assertEqual(pr_checks({"Dockerfile"}, True, lambda _: (old, new + "x")),
-                             FULL | {"runtime"})
+        self.assertEqual(checks(old.replace("nginx:1", "nginx:2")), {"runtime"})
+        self.assertEqual(checks(old.replace("rust:1", "rust:2")), {"web", "runtime", "smoke"})
+        node = old.replace("node:24", "node:26").replace("FROM nginx", "RUN install-corepack\nFROM nginx")
+        self.assertEqual(checks(node, "compose.yaml", ".devcontainer/devcontainer.json"),
+                         {"runtime", "web"})
+        self.assertEqual(checks(node, "src/App.tsx"), {"runtime", "web", "desktop", "smoke"})
 
     def test_grouped_updates(self):
-        def jobs(runtime=(), dev=()):
+        def jobs(runtime=(), dev=(), extra=()):
             def manifest(version):
                 return json.dumps({"dependencies": dict.fromkeys(runtime, version),
                                    "devDependencies": dict.fromkeys(dev, version)})
-            return pr_checks({"package.json", "yarn.lock"}, True,
+            return pr_checks({"package.json", "yarn.lock", *extra},
                              lambda _: (manifest("1"), manifest("2")))
 
         self.assertEqual(jobs(dev=["@types/react", "vitest"]), {"web"})
-        self.assertEqual(jobs(dev=["@playwright/test", "tsx"]), {"web", "smoke"})
-        self.assertEqual(jobs(["react"], ["tsx"]), {"web", "compare"})
-        self.assertEqual(jobs(["@tauri-apps/api"]), {"web", "desktop"})
-        self.assertEqual(jobs(["plotly.js-dist-min", "plotly.js-strict-dist-min"]), FULL)
-        self.assertEqual(jobs(dev=["vite"]), FULL)
+        self.assertEqual(jobs(dev=["@playwright/test"]), {"web", "smoke"})
+        self.assertEqual(jobs(["react"], ["tsx"]), FRONTEND)
+        self.assertEqual(jobs(["@tauri-apps/api"]), DESKTOP | {"web"})
+        self.assertEqual(jobs(["plotly.js-dist-min", "plotly.js-strict-dist-min"],
+                              extra=["src/chartLayout.ts", "src/chartLayout.test.ts"]), FRONTEND)
+        self.assertEqual(jobs(dev=["vite"]), FRONTEND)
+        self.assertEqual(pr_checks({"package.json"}, lambda _: ('{}', '{"scripts":{}}')), ALL)
 
     def test_triggers(self):
-        self.assertEqual(select("push", "refs/heads/main", None), {"web"})
+        self.assertEqual(select("push", "refs/heads/main", None), set())
         self.assertEqual(select("push", "refs/tags/v0.5.0", None),
-                         {"desktop", "web", "runtime", "smoke"})
-        self.assertEqual(select("schedule", "", None), {"smoke"})
-        self.assertEqual(select("workflow_dispatch", "", "all"), FULL | {"runtime"})
-        for suite in ("web", "desktop", "compare", "runtime", "smoke"):
+                         {"desktop", "macos", "web", "runtime", "smoke"})
+        self.assertEqual(select("schedule", "", None), {"desktop", "macos", "smoke"})
+        self.assertEqual(select("workflow_dispatch", "", "all"), ALL)
+        self.assertEqual(select("workflow_dispatch", "", "desktop"), DESKTOP)
+        for suite in ("web", "compare", "runtime", "smoke"):
             self.assertEqual(select("workflow_dispatch", "", suite), {suite})
 
 
 class RequiredChecksTests(unittest.TestCase):
     def test_only_planned_skips_are_allowed(self):
-        for jobs in (set(), {"runtime"}, {"web", "smoke"}, {"desktop"}, FULL, FULL | {"runtime"}):
+        for jobs in (set(), {"runtime"}, {"web", "smoke"}, {"desktop"}, FRONTEND, ALL):
             expected = expected_results(jobs)
             needs = {name: {"result": value} for name, value in expected.items()}
             needs["plan"]["outputs"] = {"expected": json.dumps(expected)}
@@ -72,7 +97,7 @@ class RequiredChecksTests(unittest.TestCase):
             verify_results({"plan": {"outputs": {}}})
         with self.assertRaises(SystemExit):
             verify_results({"plan": {"result": "success", "outputs": {
-                "expected": json.dumps(expected_results(FULL))
+                "expected": json.dumps(expected_results(FRONTEND))
             }}})
 
     def test_required_jobs(self):
