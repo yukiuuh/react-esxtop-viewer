@@ -10,16 +10,18 @@ RUN cargo test --locked && \
     cp target/wasm32-unknown-unknown/release/esxtop_csv.wasm /csv/ && \
     sha256sum Cargo.toml Cargo.lock rust-toolchain.toml src/*.rs > /csv/sources.sha256
 
-FROM node:24.24.0-bookworm-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8 AS dependencies
+FROM node:26.15.0-bookworm-slim@sha256:4a5807762790d6e489c993634938788d597859e636be4c5219f4f3690119ba2f AS dependencies
 
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0 \
     COREPACK_HOME=/opt/corepack
 WORKDIR /workspace
 
+# Node 26 no longer bundles Corepack.
+ADD --checksum=sha256:6d6d915f2ff791d251248003ba839842735be525adec278f7058755c51f5ef60 \
+    https://registry.npmjs.org/corepack/-/corepack-0.37.0.tgz /tmp/corepack.tgz
 RUN set -eu; \
-    mkdir -p "${COREPACK_HOME}"; \
-    corepack enable; \
-    corepack prepare yarn@1.22.22 --activate; \
+    npm install --global --offline --ignore-scripts --no-audit --no-fund /tmp/corepack.tgz; \
+    corepack install --global yarn@1.22.22; \
     chmod -R a+rX "${COREPACK_HOME}"
 
 # Keep dependency installation cacheable independently from application sources.
