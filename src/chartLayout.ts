@@ -21,7 +21,7 @@ export type ChartLayout = {
   dragmode?: "zoom";
   hovermode?: "x";
   autosize?: boolean;
-  title?: string;
+  title?: { text: string };
   font?: {
     family?: string;
   };
@@ -43,7 +43,7 @@ export const createBaseChartLayout = (title: string): ChartLayout =>
     xaxis: { showspikes: true, tickmode: "auto", nticks: 20 },
     hovermode: "x",
     autosize: true,
-    title: title || "Performance Chart",
+    title: { text: title || "Performance Chart" },
     font: {
       family: "var(--cds-global-typography-font-family)",
     },
