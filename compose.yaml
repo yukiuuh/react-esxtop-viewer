@@ -1,7 +1,7 @@
 name: react-esxtop-viewer
 
 x-workspace-service: &workspace-service
-  image: react-esxtop-viewer-dev:node-24.24.0
+  image: react-esxtop-viewer-dev:node-26
   build:
     context: .
     target: dev-test
