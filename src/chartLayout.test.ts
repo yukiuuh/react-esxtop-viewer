@@ -10,13 +10,13 @@ describe("chartLayout helpers", () => {
     const baseLayout = createBaseChartLayout("Updated Title");
     const merged = mergeChartLayout(
       {
-        title: "Old Title",
+        title: { text: "Old Title" },
         xaxis: { range: [10, 20], autorange: false },
       },
       baseLayout,
     );
 
-    expect(merged.title).toBe("Updated Title");
+    expect(merged.title).toEqual({ text: "Updated Title" });
     expect(merged.dragmode).toBe("zoom");
     expect(merged.xaxis?.fixedrange).not.toBe(true);
     expect(merged.yaxis?.fixedrange).toBe(true);
