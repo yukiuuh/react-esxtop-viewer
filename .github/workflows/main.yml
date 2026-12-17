@@ -31,6 +31,7 @@ jobs:
   plan:
     runs-on: ubuntu-slim
     outputs:
+      expected: ${{ steps.select.outputs.expected }}
       web: ${{ steps.select.outputs.web }}
       desktop: ${{ steps.select.outputs.desktop }}
       smoke: ${{ steps.select.outputs.smoke }}
@@ -86,6 +87,23 @@ jobs:
           persist-credentials: false
       - run: docker build --target runtime -t viewer-runtime .
       - run: bash scripts/check-runtime.sh viewer-runtime
+
+  required:
+    # A skipped job on another event must not satisfy the PR ruleset.
+    name: ${{ github.event_name == 'pull_request' && 'PR checks' || 'Non-PR' }}
+    if: always() && github.event_name == 'pull_request'
+    needs: [plan, security, web, desktop, performance, runtime]
+    runs-on: ubuntu-slim
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: /scripts/ci_plan.py
+          sparse-checkout-cone-mode: false
+      - run: python3 scripts/ci_plan.py --verify
+        env:
+          CI_NEEDS: ${{ toJSON(needs) }}
 
   draft:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
