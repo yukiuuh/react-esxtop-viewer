@@ -445,17 +445,17 @@
   resolved "https://registry.yarnpkg.com/@rolldown/pluginutils/-/pluginutils-1.1.2.tgz#938f93995261db0ba95104e81a6e3524b6eb5697"
   integrity sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA==
 
-"@tanstack/react-virtual@^3.14.34":
-  version "3.14.34"
-  resolved "https://registry.yarnpkg.com/@tanstack/react-virtual/-/react-virtual-3.14.34.tgz#dd580cde16aa45db936aa0ccec3aa6e52d727a63"
-  integrity sha512-RxK8QJ84ZEiJvsH0Mcxkd2QvTDKkUpVxzlYj3cLm9pzjnkdKx79467YytZcNzA7hns6mjMuSHKsoMweQ0SNusA==
+"@tanstack/react-virtual@^3.15.0":
+  version "3.15.0"
+  resolved "https://registry.yarnpkg.com/@tanstack/react-virtual/-/react-virtual-3.15.0.tgz#dc08abfebbc029887a385fd33e5f675d49dbbe8a"
+  integrity sha512-qGApCW2pcrz50lU5V4UR8PdtS6mNCH9vZq0POW64WFRn2SL/3YmqQEWuuHs1ejSUmuppi45oksqnuoygekHf6w==
   dependencies:
-    "@tanstack/virtual-core" "3.20.0"
+    "@tanstack/virtual-core" "3.21.0"
 
-"@tanstack/virtual-core@3.20.0":
-  version "3.20.0"
-  resolved "https://registry.yarnpkg.com/@tanstack/virtual-core/-/virtual-core-3.20.0.tgz#c370d9e324e57c968d1b7eaa1cdaf4f31335eaec"
-  integrity sha512-rCoZM0eKlBOwhpZu9Ai/RRyGV4E8z4IrPRYB4wikodOAm70Ty322FEILocX/ZFC8x4AwUBbD7nC4DSDO0gZ93A==
+"@tanstack/virtual-core@3.21.0":
+  version "3.21.0"
+  resolved "https://registry.yarnpkg.com/@tanstack/virtual-core/-/virtual-core-3.21.0.tgz#64ccc3d2e41f3bbd6085059cee498866f0741610"
+  integrity sha512-O0MrvjOIoDo3tyRhYiMlIb0h1eOlHvpf6olbS61ZsXUOJXNrujJ+1/1psQa53nDPubfohlpvZ3disn4KyR7Wjg==
 
 "@tauri-apps/api@2.13.0", "@tauri-apps/api@^2.13.0":
   version "2.13.0"
