@@ -53,10 +53,10 @@
     "@cds/city" "^1.1.0"
     modern-normalize "^1.1.0"
 
-"@clr/ui@^15.14.8":
-  version "15.14.8"
-  resolved "https://registry.yarnpkg.com/@clr/ui/-/ui-15.14.8.tgz#d5c55157f9578e9969fecff738465f569d919df2"
-  integrity sha512-XQDdR+J/hQOF6uQ3M+4eaBj/TZ2fJQTXiH4Hjq7wriqnLNndeOqhps7DsNF/WX+B/luxMzqfMPOuhqosaszydA==
+"@clr/ui@^18.5.1":
+  version "18.5.1"
+  resolved "https://registry.yarnpkg.com/@clr/ui/-/ui-18.5.1.tgz#8eceb54d46d7c82067efeaf0fa13bbbe808d32b0"
+  integrity sha512-y14n8W4G29HjX48NRqmLKfxhI98xvXIT8q05MNwZBQ+DUq8VrKEUopa77C8C2mSAbnN6bKbLBFDb53A2SV7LAA==
 
 "@esbuild/aix-ppc64@0.28.2":
   version "0.28.2"
